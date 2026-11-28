@@ -1,0 +1,15 @@
+services:
+  saakh:
+    build: .
+    ports:
+      - "${SAAKH_PORT:-3000}:3000" # change the left side if port 3000 is busy
+    environment:
+      # All optional. The app runs fully without them.
+      GEMINI_API_KEY: ${GEMINI_API_KEY:-}
+      GEMINI_MODEL: ${GEMINI_MODEL:-gemini-2.5-flash}
+    volumes:
+      - saakh-data:/data
+    restart: unless-stopped
+
+volumes:
+  saakh-data:
