@@ -1,10 +1,15 @@
 import { useEffect, useRef, useState } from 'react';
 import { api } from '../lib/api.js';
-import { canListen, canSpeak, listen, speak, stopSpeaking } from '../lib/speech.js';
+import { canBrowserListen, canSpeak, listen, speak, stopSpeaking, usingServerSTT } from '../lib/speech.js';
+import { canRecord } from '../lib/recorder.js';
+
+const voiceOK = () => canBrowserListen || usingServerSTT();
+const canListen = canBrowserListen || canRecord;
 import { QUESTIONS, byId, matchField, T, summarySpeech } from '../lib/questions.js';
 import { parseYesNo, parsePercent, parseAmount, formatINR } from '../lib/numbers.js';
 
 const now = () => new Date().toISOString();
+const ENGINE_LABEL = { wispr: 'Wispr Flow API', sarvam: 'Sarvam', browser: 'Chrome speech' };
 const ABORT = 'abort';
 
 const STEPS = [
@@ -35,6 +40,8 @@ export default function Interview({ lang, config }) {
   const [appId, setAppId] = useState(null);
   const [notice, setNotice] = useState(canListen ? '' : 'voice-unsupported');
   const [uploading, setUploading] = useState(false);
+  const [processing, setProcessing] = useState(false);
+  const [level, setLevel] = useState(0);
 
   const runRef = useRef(0);
   const waiterRef = useRef(null);
@@ -43,6 +50,7 @@ export default function Interview({ lang, config }) {
   const micBlockedRef = useRef(!canListen);
   const longRef = useRef(false);
   const transcriptRef = useRef([]);
+  const audioIdsRef = useRef([]);
   const answersRef = useRef({});
   const langRef = useRef(lang);
   const inputRef = useRef(null);
@@ -52,7 +60,16 @@ export default function Interview({ lang, config }) {
   useEffect(() => { if (typing && waiting) inputRef.current?.focus(); }, [typing, waiting]);
 
   const L = (o) => (typeof o === 'string' ? o : o[langRef.current]);
-  const log = (role, text) => { if (text) transcriptRef.current.push({ at: now(), role, text }); };
+  const log = (role, text, audioId = null) => {
+    if (!text) return;
+    transcriptRef.current.push({ at: now(), role, text, ...(audioId ? { audioId } : {}) });
+  };
+  // Nothing was sent: delete any recordings made so far.
+  const discardAudio = () => {
+    const ids = audioIdsRef.current;
+    audioIdsRef.current = [];
+    if (ids.length) api.discardAudio(ids).catch(() => {});
+  };
   const setAns = (patch) => { answersRef.current = { ...answersRef.current, ...patch }; setAnswers(answersRef.current); };
 
   // ---- input plumbing: a turn resolves from voice, typing, or a button ----
@@ -75,7 +92,7 @@ export default function Interview({ lang, config }) {
     setListening(true);
     setInterim('');
     const long = longRef.current;
-    const h = listen({ lang: langRef.current, onInterim: setInterim, silenceMs: long ? 2400 : 1500, startTimeoutMs: long ? 12000 : 9000 });
+    const h = listen({ lang: langRef.current, onInterim: setInterim, onLevel: setLevel, onProcessing: setProcessing, silenceMs: long ? 2400 : 1500, startTimeoutMs: long ? 12000 : 9000 });
     listenRef.current = h;
     const r = await h.promise;
     if (listenRef.current !== h) return; // turn already delivered by typing/button
@@ -88,7 +105,9 @@ export default function Interview({ lang, config }) {
       return; // keep waiting for typed input
     }
     if (r.error === 'network') setNotice('network');
-    deliver({ text: r.text || '', via: 'voice' });
+    if (r.error === 'engine-failed') setNotice('engine-failed'); // next turn uses Chrome speech
+    if (r.audioId) audioIdsRef.current.push(r.audioId);
+    deliver({ text: r.text || '', via: 'voice', audioId: r.audioId || null });
   }
 
   function waitInput(kind, { long = false } = {}) {
@@ -118,7 +137,7 @@ export default function Interview({ lang, config }) {
     const r = await waitInput(kind, opts);
     guard(my);
     const t = (r.text || '').trim();
-    if (t) { log('borrower', t); setHeard(t); }
+    if (t) { log('borrower', t, r.audioId); setHeard(t); }
     return { ...r, text: t };
   }
 
@@ -183,8 +202,10 @@ export default function Interview({ lang, config }) {
   async function run() {
     const my = ++runRef.current;
     transcriptRef.current = [];
+    audioIdsRef.current = [];
     answersRef.current = {};
     pausedRef.current = false;
+    if (!voiceOK()) { micBlockedRef.current = true; setTyping(true); setNotice('voice-unsupported'); }
     setAnswers({}); setSummary(null); setAnalysis(null); setFollowups([]); setAppId(null); setActiveCheck(null); setEditing(null); setQIndex(-1);
     const consent = {};
     const fups = [];
@@ -195,7 +216,7 @@ export default function Interview({ lang, config }) {
       // 1. Consent to record
       setPhase('consent');
       const c = await askYesNo(my, T.consent, T.consentRetry);
-      if (c.yn === 'no') { await say(my, L(T.declined)); setPhase('declined'); return; }
+      if (c.yn === 'no') { discardAudio(); await say(my, L(T.declined)); setPhase('declined'); return; }
       consent.recording = { said: c.said, at: now() };
 
       // 2. Interview, one question at a time
@@ -236,7 +257,7 @@ export default function Interview({ lang, config }) {
         setActiveCheck(chk.id);
         let r = await ask(my, L(chk.question), 'text', { long: true });
         if (!r.text) r = await ask(my, L(T.explainAgain), 'text', { long: true });
-        const f = { checkId: chk.id, question: L(chk.question), answer: r.text, at: now() };
+        const f = { checkId: chk.id, question: L(chk.question), answer: r.text, at: now(), ...(r.audioId ? { audioId: r.audioId } : {}) };
         if (chk.updatesField === 'cash_share' && r.text) {
           const p = parsePercent(r.text);
           const before = answersRef.current.cash_share;
@@ -289,7 +310,7 @@ export default function Interview({ lang, config }) {
       // 6. Consent to send
       setPhase('send');
       const s = await askYesNo(my, T.sendConsent, T.sendRetry);
-      if (s.yn !== 'yes') { await say(my, L(T.notSent)); setPhase('notsent'); return; }
+      if (s.yn !== 'yes') { discardAudio(); await say(my, L(T.notSent)); setPhase('notsent'); return; }
       consent.send = { said: s.said, at: now() };
       const saved = await api.save({
         lang: langRef.current,
@@ -313,6 +334,7 @@ export default function Interview({ lang, config }) {
 
   function stopAll() {
     runRef.current++;
+    discardAudio();
     stopSpeaking();
     const h = listenRef.current; listenRef.current = null; h?.stop();
     waiterRef.current = null;
@@ -388,12 +410,14 @@ export default function Interview({ lang, config }) {
               <div className="you">
                 <div className="who">{hi ? 'आप' : 'You'}</div>
                 <p className={`heard ${listening ? 'live' : ''}`}>
-                  {listening ? (interim || (hi ? 'सुन रही हूँ…' : 'Listening…')) : heard || <span className="muted">{waiting ? (hi ? 'आपकी बारी' : 'Your turn') : ''}</span>}
+                  {processing ? <span className="muted">{hi ? 'समझ रही हूँ…' : 'Understanding…'}</span>
+                    : listening ? (interim || (hi ? 'सुन रही हूँ…' : 'Listening…')) : heard || <span className="muted">{waiting ? (hi ? 'आपकी बारी' : 'Your turn') : ''}</span>}
                 </p>
               </div>
 
               <div className="controls">
                 <button className={`mic ${listening ? 'on' : ''} ${speaking ? 'busy' : ''}`} onClick={micPress} disabled={micBlockedRef.current && !speaking}
+                  style={listening ? { boxShadow: `0 0 0 ${Math.round(level * 26)}px rgba(179,57,47,.18)` } : undefined}
                   aria-label={listening ? 'Stop listening' : 'Speak'}>
                   <MicIcon />
                 </button>
@@ -479,14 +503,20 @@ function Home({ lang, config, phase, onStart, notice }) {
       </ol>
 
       <div className="badges">
-        <span className={canListen ? 'ok' : 'warn'}>{canListen ? '🎙️ Voice ready' : '⚠️ Voice needs Chrome — typing works'}</span>
+        <span className={voiceOK() ? 'ok' : 'warn'}>{voiceOK() ? '🎙️ Voice ready' : '⚠️ Voice needs Chrome — typing works'}</span>
         {!canSpeak && <span className="warn">🔇 No speech output in this browser</span>}
+        <span className="ok" title="Speech recognition engine">🗣️ {ENGINE_LABEL[config?.stt] || ENGINE_LABEL.browser}</span>
+        <span className={config?.tts === 'sarvam' ? 'ok' : 'off'}>🔊 Voice: {config?.tts === 'sarvam' ? 'Sarvam' : 'browser'}</span>
         <span className={config?.ai === 'on' ? 'ok' : 'off'}>AI: {config?.ai || '…'}</span>
       </div>
       <p className="fine">
         {hi ? 'साख कभी लोन मंज़ूर या नामंज़ूर नहीं करती। फ़ैसला लोन अधिकारी का होता है।' : 'Saakh never approves or rejects a loan. The loan officer decides.'}
         <br />
-        Prototype: speech recognition runs in Chrome (audio is processed by Google). Production uses an India-hosted speech service.
+        {config?.stt === 'sarvam'
+          ? 'Speech is processed by Sarvam, an India-hosted service.'
+          : config?.stt === 'wispr'
+            ? 'Speech recognition by the Wispr Flow API.'
+            : 'Prototype: speech recognition runs in Chrome (audio is processed by Google). Add a Wispr or Sarvam key to switch engines.'}
       </p>
     </div>
   );
@@ -512,6 +542,8 @@ function Notice({ notice, lang, onClose }) {
     ? (hi ? 'इस ब्राउज़र में आवाज़ पहचान नहीं है। Chrome में खोलें, या लिखकर जवाब दें।' : 'This browser cannot recognise speech. Open in Chrome, or type your answers.')
     : notice === 'mic-blocked'
       ? (hi ? 'माइक की अनुमति नहीं मिली। एड्रेस बार में माइक की अनुमति दें, या लिखकर जवाब दें।' : 'Microphone permission was blocked. Allow it in the address bar, or type your answers.')
+      : notice === 'engine-failed'
+        ? (hi ? 'आवाज़ सेवा में दिक्कत आई। अब ब्राउज़र की आवाज़ पहचान इस्तेमाल हो रही है। कृपया फिर से बोलिए।' : 'The speech service had a problem. Switched to browser speech recognition. Please say that again.')
       : notice === 'network'
         ? (hi ? 'आवाज़ पहचान के लिए इंटरनेट चाहिए। आप लिखकर भी जवाब दे सकते हैं।' : 'Speech recognition needs internet. You can type instead.')
         : notice.replace(/^error:/, '');

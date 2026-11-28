@@ -241,6 +241,27 @@ main { padding: clamp(16px, 4vw, 40px); max-width: 1180px; margin: 0 auto; }
 .apps th { font-size: 13px; text-transform: uppercase; letter-spacing: .06em; color: var(--muted); background: #fbf9f4; }
 .apps small { display: block; color: var(--muted); font-size: 13px; }
 
+
+/* ---------- audio clips + officer review ---------- */
+.clip { display: block; height: 32px; width: 100%; max-width: 320px; margin-top: 6px; }
+.review { border: 2px solid var(--ink); }
+.review .row { display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap; }
+.review-form { display: grid; gap: 12px; margin-top: 8px; }
+.review-form label { display: grid; gap: 4px; font-weight: 600; font-size: 15px; }
+.review-form input, .review-form textarea { font: inherit; font-weight: 400; padding: 9px 12px; border: 1.5px solid var(--line); border-radius: 10px; background: #fff; }
+.review-form input:focus, .review-form textarea:focus { outline: 2px solid var(--turmeric); border-color: var(--ink); }
+.review-form fieldset { border: 0; padding: 0; margin: 0; display: flex; flex-wrap: wrap; gap: 8px; }
+.review-form legend { font-weight: 600; font-size: 15px; margin-bottom: 6px; }
+.review-form .opt { display: inline-flex; flex-direction: row; align-items: center; gap: 6px; border: 1.5px solid var(--line); border-radius: 999px; padding: 6px 14px; cursor: pointer; font-weight: 600; }
+.review-form .opt.on { border-color: var(--ink); background: var(--paper); }
+.review-form .opt input { accent-color: var(--ink); }
+.ghost-btn { border: 1.5px solid var(--ink); background: #fff; border-radius: 10px; padding: 6px 14px; font-weight: 600; }
+.review.done .decision { font-family: var(--display); font-size: 26px; margin: 4px 0; }
+.review.done .notes { margin: 0 0 6px; color: var(--ink-2); }
+.review.d-approve, .review.d-approve_lower { border-color: var(--ok); }
+.review.d-decline { border-color: var(--flag); }
+.review.d-visit, .review.d-more_info { border-color: var(--warn); }
+
 @media (max-width: 860px) {
   .grid, .r-grid { grid-template-columns: 1fr; }
   .how { grid-template-columns: 1fr 1fr; }
@@ -252,6 +273,16 @@ main { padding: clamp(16px, 4vw, 40px); max-width: 1180px; margin: 0 auto; }
   .apps tr { display: block; border-bottom: 1px solid var(--line); padding: 8px 0; }
   .top nav { gap: 8px; font-size: 14px; }
   .brand .word { display: none; }
+  body { font-size: 17px; }
+  main { padding: 16px; }
+  .mic.hero { width: 124px; height: 124px; }
+  .cards { grid-template-columns: 1fr; }
+  .r-head { align-items: flex-start; }
+  .r-ask { text-align: left; }
+  .compare strong { font-size: 20px; }
+  .check.active .compare strong { font-size: 24px; }
+  .top { padding: 10px 16px; }
+  .seg button { padding: 4px 10px; }
 }
 
 @media print {

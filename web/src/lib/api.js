@@ -17,4 +17,6 @@ export const api = {
   save: (application) => call('/api/applications', application),
   list: () => call('/api/applications'),
   get: (id) => call(`/api/applications/${encodeURIComponent(id)}`),
+  review: (id, review) => call(`/api/applications/${encodeURIComponent(id)}/review`, review),
+  discardAudio: (ids) => call('/api/audio/discard', { ids }),
 };

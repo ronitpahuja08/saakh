@@ -3,7 +3,9 @@
 **A voice-first loan interview for India's small shop owners.**
 A shop owner talks about their business in Hindi, Hinglish or English. Saakh asks the questions a good loan officer would, checks the answers against their UPI or bank statement, asks out loud about any gaps, and gives the lender a one-page report with the borrower's own words behind every claim. The loan officer still decides.
 
-> Open in **Google Chrome**. Speech recognition uses Chrome's built-in Web Speech API and needs internet.
+> Open in **Google Chrome**. With no keys, speech recognition uses Chrome's built-in Web Speech API and needs internet.
+>
+> Built hands-free with **Wispr Flow** for the Scaler × Wispr *India Runs on Voice* hackathon.
 
 ## Run it
 
@@ -25,7 +27,7 @@ cd server && npm install && npm start          # API on :3000
 cd web && npm install && npm run dev            # app on :5173 (proxies /api)
 ```
 
-Tests: `cd web && npm test` (number reading) and `cd server && npm test` (statement and cross-checks).
+Tests: `cd web && npm test` (number reading) and `cd server && npm test` (statement, cross-checks, officer review, speech engine choice, audio storage).
 
 ## The demo flow (about 5 minutes)
 
@@ -38,7 +40,8 @@ Tests: `cd web && npm test` (number reading) and `cd server && npm test` (statem
    If the explanation includes a number ("करीब सत्तर परसेंट नकद"), Saakh recalculates and says whether it now matches.
 5. **Read-back.** Saakh speaks a summary. To fix something, the borrower says which item is wrong ("किराया") and then the new value, or says both at once ("किराया साढ़े तीन हजार"). Tapping a card also works.
 6. **Consent to send.** Only a spoken yes sends it, with a timestamp.
-7. **Lender report** at `#/report/:id`, labelled *"Assessment aid. The decision is the loan officer's."*
+7. **Lender report** at `#/report/:id`, labelled *"Assessment aid. The decision is the loan officer's."* The officer can replay the borrower's recorded answers.
+8. **Officer's decision.** The loan officer records their own decision on the report (approve, approve a lower amount, field visit needed, more information, decline), with their name and notes. The lender list shows each application's status.
 
 **To reproduce the demo story,** answer as Sunita: kirana shop, 6 years, rent ₹3,500, ₹3,000 a day, half in cash, ₹72,000 stock a month, ₹9,000 household, ₹1,500 EMI, ₹50,000 for a fridge. When asked about the UPI gap, say most customers pay cash, about 70 percent.
 
@@ -75,18 +78,29 @@ Chrome's `hi-IN` recognition returns Devanagari (`ढाई हजार`), digi
 | Unreadable statement | Explains the problem. The sample statement is always available |
 | Statement under 30 days | Flagged in the report |
 
-## Optional AI upgrade
+## Speech engines and optional keys
 
-Copy `.env.example` to `.env` and set `GEMINI_API_KEY`. Saakh then:
+Saakh picks its engines automatically from the keys you set. **None are required.**
 
-- reads answers the built-in parser can't understand, and
-- translates the borrower's words to English in the lender report.
+| Key | What it adds | Without it |
+|---|---|---|
+| `WISPR_API_KEY` | Speech recognition by the **Wispr Flow API** (preferred when set). Access is by approval from Wispr | Next engine |
+| `SARVAM_API_KEY` | **Sarvam** India-hosted speech-to-text (`saaras:v4`), and a natural Hindi voice for Saakh (`bulbul:v3`) | Chrome speech, browser voice |
+| `GEMINI_API_KEY` | Reads answers the built-in parser can't, and translates the borrower's words to English in the report | "key not set" |
 
-Without a key these show **"key not set"** and everything else works.
+Listening order: **Wispr → Sarvam → Chrome**. Speaking: **Sarvam → browser voice**. With a server-side engine, Saakh records each answer in the browser, stops when the speaker pauses, converts it to 16 kHz WAV and sends it to the server. If that engine fails mid-interview, Saakh tells the borrower, switches to Chrome speech and carries on.
+
+Copy `.env.example` to `.env` to set keys; `docker compose` passes them through. The home screen shows which engines are active.
+
+> The Wispr and Sarvam integrations follow their public API docs but were built without live keys, so test them once you have keys.
+
+## Recordings
+
+Each spoken answer is saved so the loan officer can replay it in the report (on desktop browsers, and always when Wispr or Sarvam is used). If the borrower declines at the start, stops, or says no to sending, their recordings are deleted.
 
 ## Privacy note (prototype vs production)
 
-The prototype uses the browser's speech recognition, which sends audio to Google. In production Saakh would switch to an India-hosted speech service (for example Sarvam) so audio stays in India. It would also store data in India, ask for consent under the DPDP Act, use data only for this loan, and delete it on request. Saakh never makes a credit decision.
+With no keys, the prototype uses the browser's speech recognition, which sends audio to Google. With a Sarvam key, speech is processed by an India-hosted service; that is the production setup. It would also store data in India, ask for consent under the DPDP Act, use data only for this loan, and delete it on request. Saakh never makes a credit decision.
 
 ## Project layout
 
@@ -94,13 +108,17 @@ The prototype uses the browser's speech recognition, which sends audio to Google
 web/      React + Vite borrower app and lender report
   src/lib/numbers.js     spoken-number reader (+ tests)
   src/lib/questions.js   interview script, prompts, read-back
-  src/lib/speech.js      Web Speech API wrapper (listen / speak)
-  src/screens/           Interview, Report, Lender
+  src/lib/speech.js      picks the engine: Wispr / Sarvam / Chrome (listen, speak)
+  src/lib/recorder.js    records an answer, detects the pause, makes 16 kHz WAV
+  src/screens/           Interview, Report, ReviewPanel, Lender
 server/   Node + Express API
   src/statement.js       CSV parsing, categorising, monthly summary
   src/checks.js          cross-checks, cash flow, RBI indicators
   src/application.js     builds the lender report record
   src/ai.js              optional Gemini calls
+  src/speech.js          optional Wispr and Sarvam speech calls
+  src/audio.js           stores recordings for the officer to replay
+  src/review.js          the loan officer's decision
   data/sample-statement.csv   3 months of fictional bank + UPI activity
   scripts/generate-sample.js  regenerates it (deterministic)
 ```

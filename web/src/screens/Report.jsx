@@ -2,6 +2,9 @@ import { useEffect, useState } from 'react';
 import { api } from '../lib/api.js';
 import { byId, QUESTIONS } from '../lib/questions.js';
 import { formatINR } from '../lib/numbers.js';
+import ReviewPanel from './ReviewPanel.jsx';
+
+const Clip = ({ id }) => (id ? <audio className="clip no-print" controls preload="none" src={`/api/audio/${id}`} /> : null);
 
 const STATUS = {
   match: { label: 'Matches', cls: 'ok' },
@@ -76,6 +79,8 @@ export default function Report({ id }) {
         </div>
       </section>
 
+      <ReviewPanel app={app} onSaved={(review) => setApp({ ...app, review })} />
+
       <section className="r-card">
         <h2>What was said vs what the money shows</h2>
         {app.checks.map((c) => {
@@ -93,6 +98,7 @@ export default function Report({ id }) {
                   <p className="q"><b>Saakh asked:</b> {c.followup.question}</p>
                   <blockquote>
                     “{c.followup.answer || '(no answer)'}”
+                    <Clip id={c.followup.audioId} />
                     {fi >= 0 && fTrans[fi] && <span className="tr">English: {fTrans[fi]}</span>}
                   </blockquote>
                   {c.followup.update && (
@@ -167,13 +173,13 @@ export default function Report({ id }) {
             return (
               <li key={i} className={t.role}>
                 <span className="who">{t.role === 'saakh' ? 'Saakh' : a.name}</span>
-                <span className="txt">{t.text}{t.role === 'borrower' && tTrans[bIdx] && <em> — {tTrans[bIdx]}</em>}</span>
+                <span className="txt">{t.text}{t.role === 'borrower' && tTrans[bIdx] && <em> — {tTrans[bIdx]}</em>}<Clip id={t.audioId} /></span>
                 <time>{new Date(t.at).toLocaleTimeString('en-IN', { timeStyle: 'short' })}</time>
               </li>
             );
           })}
         </ol>
-        <p className="fine">Prototype stores the text transcript. Production keeps the audio, stored in India, for the officer to replay.</p>
+        <p className="fine">{app.transcript.some((t) => t.audioId) ? "Press play to hear the borrower's own voice." : 'No recordings for this application (typed answers, or a browser without recording).'} Production stores audio in India.</p>
       </section>
 
       <p className="fine center">Benchmarks and loan terms are illustrative and set with the lender. Generated {fmtTime(app.createdAt)}.</p>

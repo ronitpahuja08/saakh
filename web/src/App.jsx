@@ -3,7 +3,7 @@ import Interview from './screens/Interview.jsx';
 import Report from './screens/Report.jsx';
 import Lender from './screens/Lender.jsx';
 import { api } from './lib/api.js';
-import { setMuted } from './lib/speech.js';
+import { setMuted, setEngines } from './lib/speech.js';
 
 const readHash = () => window.location.hash.replace(/^#/, '') || '/';
 
@@ -18,7 +18,9 @@ export default function App() {
   useEffect(() => {
     const on = () => setRoute(readHash());
     window.addEventListener('hashchange', on);
-    api.config().then(setConfig).catch(() => setConfig({ ai: 'unavailable' }));
+    api.config()
+      .then((c) => { setEngines(c); setConfig(c); })
+      .catch(() => setConfig({ ai: 'unavailable', stt: 'browser', tts: 'browser' }));
     return () => window.removeEventListener('hashchange', on);
   }, []);
 

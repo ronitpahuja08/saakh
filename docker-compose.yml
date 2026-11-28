@@ -4,7 +4,13 @@ services:
     ports:
       - "${SAAKH_PORT:-3000}:3000" # change the left side if port 3000 is busy
     environment:
-      # All optional. The app runs fully without them.
+      # All optional. The app runs fully without them (Chrome speech, no AI).
+      WISPR_API_KEY: ${WISPR_API_KEY:-}
+      WISPR_API_URL: ${WISPR_API_URL:-https://platform-api.wisprflow.ai/api/v1/dash/api}
+      SARVAM_API_KEY: ${SARVAM_API_KEY:-}
+      SARVAM_STT_MODEL: ${SARVAM_STT_MODEL:-saaras:v4}
+      SARVAM_TTS_MODEL: ${SARVAM_TTS_MODEL:-bulbul:v3}
+      SARVAM_SPEAKER: ${SARVAM_SPEAKER:-priya}
       GEMINI_API_KEY: ${GEMINI_API_KEY:-}
       GEMINI_MODEL: ${GEMINI_MODEL:-gemini-2.5-flash}
     volumes:

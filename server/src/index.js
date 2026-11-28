@@ -7,6 +7,9 @@ import { analyse } from './checks.js';
 import { buildApplication, loadStatement, sampleCSV } from './application.js';
 import { aiEnabled, extractValue } from './ai.js';
 import { DEMO_INPUT } from './seed.js';
+import { speechConfig, transcribe, synthesize } from './speech.js';
+import { createAudioStore } from './audio.js';
+import { applyReview } from './review.js';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const PORT = Number(process.env.PORT) || 3000;
@@ -14,8 +17,10 @@ const DATA_DIR = process.env.DATA_DIR || path.join(here, '..', 'storage');
 const WEB_DIST = process.env.WEB_DIST || path.join(here, '..', '..', 'web', 'dist');
 
 const store = createStore(DATA_DIR);
+const audio = createAudioStore(DATA_DIR);
 const app = express();
 app.use(express.json({ limit: '3mb' }));
+const rawAudio = express.raw({ type: ['audio/*', 'application/octet-stream'], limit: '15mb' });
 
 const wrap = (fn) => (req, res) => Promise.resolve(fn(req, res)).catch((err) => {
   console.error(err);
@@ -26,8 +31,49 @@ app.get('/api/health', (_req, res) => res.json({ ok: true }));
 
 app.get('/api/config', (_req, res) => res.json({
   ai: aiEnabled() ? 'on' : 'key not set',
-  speech: 'browser (Chrome Web Speech API)',
+  ...speechConfig(),
 }));
+
+// ---- speech (optional engines; browser speech needs none of this) ----
+
+// Speech-to-text with Wispr or Sarvam. Body: 16 kHz WAV. Also keeps the audio.
+app.post('/api/speech/stt', rawAudio, wrap(async (req, res) => {
+  if (speechConfig().stt === 'browser') return res.status(503).json({ error: 'key not set' });
+  if (!req.body?.length) return res.status(400).json({ error: 'No audio received' });
+  const lang = req.query.lang === 'en' ? 'en' : 'hi';
+  const audioId = audio.save(req.body, req.get('content-type') || 'audio/wav');
+  try {
+    const { text, provider } = await transcribe(req.body, lang);
+    res.json({ text, provider, audioId });
+  } catch (err) {
+    console.error(err.message, err.detail || '');
+    res.status(502).json({ error: err.message, audioId });
+  }
+}));
+
+// Text-to-speech with Sarvam Bulbul (a natural Hindi voice).
+app.post('/api/speech/tts', wrap(async (req, res) => {
+  if (speechConfig().tts === 'browser') return res.status(503).json({ error: 'key not set' });
+  const { text, lang } = req.body || {};
+  if (!text) return res.status(400).json({ error: 'No text' });
+  res.json(await synthesize(text, lang === 'en' ? 'en' : 'hi'));
+}));
+
+// Recorded answers, for the officer to replay.
+app.post('/api/audio', rawAudio, (req, res) => {
+  if (!req.body?.length) return res.status(400).json({ error: 'No audio received' });
+  res.json({ audioId: audio.save(req.body, req.get('content-type') || 'audio/wav') });
+});
+app.get('/api/audio/:id', (req, res) => {
+  const f = audio.file(req.params.id);
+  if (!f) return res.status(404).json({ error: 'Not found' });
+  res.type(f.type).sendFile(f.path);
+});
+// If the borrower says no to sending, their recordings are deleted.
+app.post('/api/audio/discard', (req, res) => {
+  const ids = Array.isArray(req.body?.ids) ? req.body.ids.slice(0, 200) : [];
+  res.json({ deleted: audio.remove(ids) });
+});
 
 app.get('/api/statement/sample.csv', (_req, res) => {
   res.type('text/csv').send(sampleCSV());
@@ -62,8 +108,17 @@ app.get('/api/applications', (_req, res) => {
     loanPurpose: a.answers?.loan_purpose,
     flags: (a.checks || []).filter((c) => ['mismatch', 'explained', 'unexplained', 'explained_consistent'].includes(c.displayStatus)).length,
     unexplained: (a.checks || []).filter((c) => c.displayStatus === 'unexplained').length,
+    review: a.review ? { decision: a.review.decision, officer: a.review.officer, at: a.review.at } : null,
   })));
 });
+
+// The loan officer records their own decision. Saakh never decides.
+app.post('/api/applications/:id/review', wrap(async (req, res) => {
+  const a = store.get(req.params.id);
+  if (!a) return res.status(404).json({ error: 'Not found' });
+  const saved = store.save(applyReview(a, req.body || {}));
+  res.json({ review: saved.review });
+}));
 
 app.get('/api/applications/:id', (req, res) => {
   const a = store.get(req.params.id);
