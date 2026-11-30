@@ -45,6 +45,7 @@ To lend to them, a microfinance lender or NBFC sends an officer who spends close
 
 1. **Choose a language and agree to start.** English and Hindi work out of the box. Bengali, Tamil, Telugu, Marathi, Gujarati, Kannada, Malayalam and Punjabi are beta and need a Sarvam key.
 2. **Ten spoken questions,** one at a time. Every answer is read back and confirmed ("Is that right?"). Saying "no" asks again; "later" skips a question.
+   - **Optional "tell me about your shop" opening** (`SAAKH_STORY=1`): the owner describes the business once, Saakh fills every figure it hears and asks only the missing questions. Off by default.
    - **Fix an earlier answer at any time,** mid-sentence: while answering the slow-day question, say *"Five thousand. Actually, on a good day I earn twelve thousand, not ten."* Saakh updates the good-day figure, says so, and keeps the slow-day answer. Works in Hindi too (*"असल में अच्छे दिन में बारह हज़ार…"*).
    - **Suspiciously small amounts are checked:** if it hears "ten" for a day's sales (a cut-off "ten… thousand"), it asks *"Ten or ten thousand?"* instead of moving on.
    - **Listening is forgiving:** quiet voices are picked up, it waits for natural pauses, and if Sarvam has a hiccup it retries the same recording before falling back to Chrome for that one answer.

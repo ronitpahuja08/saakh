@@ -1344,8 +1344,9 @@ def extract_story(session, text: str) -> dict:
 
 
 def story_enabled() -> bool:
-    """The open 'tell me about your shop' turn after consent. On by default; SAAKH_STORY=0 turns it off."""
-    return os.environ.get("SAAKH_STORY", "1").strip() != "0"
+    """Optional open 'tell me about your shop' turn after consent. Off by default: Saakh asks the ten
+    questions one at a time, which suits owners who don't have every figure ready. SAAKH_STORY=1 turns it on."""
+    return os.environ.get("SAAKH_STORY", "0").strip() == "1"
 
 
 def _next_pending(session, after=None):
