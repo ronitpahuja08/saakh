@@ -58,6 +58,19 @@
       sb_waiting: 'Waiting for a payment announcement',
       open_file: 'Open lender file',
       qr_caption: 'Scan to open the file on a phone',
+      res_title: 'What your voice got you',
+      res_sub: 'Talked once. Checked against your money. Here is what you walk away with.',
+      pp_kicker: 'Saakh Business Passport',
+      pp_share: 'Share on WhatsApp',
+      pp_file: 'Open lender file',
+      res_offers: 'Offers from your file',
+      res_coach: 'Your credit coach',
+      res_fine: 'Lenders A, B and C are simulated. Offers are estimates from your own numbers; a real lender decides. Saakh gives no score.',
+      res_answers: 'Show my answers',
+      res_hide: 'Show my results',
+      pp_sales: 'Sales a month (est.)', pp_cash: 'Cash / digital', pp_checked: 'Checked against', pp_checks: 'Checks consistent',
+      pp_afford: 'Can afford', pp_voice: 'Built by voice in', pp_days: 'days of bank data', pp_min: 'min', pp_month: '/ month', pp_years: 'years',
+      of_best: 'Best for you', of_month: 'a month', of_for: 'for', of_months: 'months', of_total: 'total repaid', of_notyet: 'Not yet', of_rate: 'a year',
       qr_local: 'Phone scan needs this page opened from your computer’s Wi-Fi address (e.g. http://192.168.x.x:8000) or a public link. On this computer, use the button.',
       qr_alt: 'QR code for the lender file',
       ended: 'The conversation has ended. Nothing more will be recorded.',
@@ -142,6 +155,19 @@
       sb_waiting: 'भुगतान की आवाज़ का इंतज़ार है',
       open_file: 'लोन फ़ाइल खोलें',
       qr_caption: 'फ़ोन से स्कैन करके फ़ाइल देखें',
+      res_title: 'आपकी आवाज़ से आपको क्या मिला',
+      res_sub: 'एक बार बात की, पैसों के हिसाब से मिलान हुआ। यह रहा आपका नतीजा।',
+      pp_kicker: 'साख बिज़नेस पासपोर्ट',
+      pp_share: 'WhatsApp पर भेजें',
+      pp_file: 'लोन फ़ाइल खोलें',
+      res_offers: 'आपकी फ़ाइल पर ऑफ़र',
+      res_coach: 'आपका क्रेडिट कोच',
+      res_fine: 'संस्था A, B और C नकली (सिमुलेटेड) हैं। ऑफ़र आपके ही बताए हिसाब से अंदाज़ा हैं; असली फ़ैसला लोन देने वाली संस्था करेगी। साख कोई स्कोर नहीं देती।',
+      res_answers: 'मेरे जवाब दिखाएँ',
+      res_hide: 'मेरा नतीजा दिखाएँ',
+      pp_sales: 'महीने की बिक्री (अंदाज़ा)', pp_cash: 'नकद / डिजिटल', pp_checked: 'मिलान', pp_checks: 'मेल खाती जाँच',
+      pp_afford: 'किस्त भर सकते हैं', pp_voice: 'आवाज़ से बना', pp_days: 'दिन का बैंक डेटा', pp_min: 'मिनट में', pp_month: '/ महीना', pp_years: 'साल',
+      of_best: 'आपके लिए सबसे अच्छा', of_month: 'महीना', of_for: '', of_months: 'महीने', of_total: 'कुल वापसी', of_notyet: 'अभी नहीं', of_rate: 'सालाना',
       qr_local: 'फ़ोन से स्कैन के लिए यह पेज कंप्यूटर के Wi-Fi पते (जैसे http://192.168.x.x:8000) या पब्लिक लिंक से खोलें। इस कंप्यूटर पर बटन दबाएँ।',
       qr_alt: 'लोन फ़ाइल का QR कोड',
       ended: 'बातचीत बंद हुई। अब कुछ रिकॉर्ड नहीं होगा।',
@@ -1115,6 +1141,7 @@
     if (tn.listen === 'answer') listenAnswer(ep);
     else if (tn.listen === 'soundbox') listenSoundbox(ep);
     else setPhase('idle');
+    if (tn.state === 'DONE' && S.sid) showResults(ep); // the payoff: offers, passport, coaching
   }
 
   async function sendAnswer(transcript, event = 'answer', blob = null, en = null) {
@@ -1258,6 +1285,7 @@
 
   function resetToStart() {
     cancelActive();
+    hideResults();
     S.inflight = false;
     S.sid = null;
     S.turn = null;
@@ -1774,6 +1802,94 @@
     if (!fin.hidden && wasHidden) { fin.classList.remove('landing'); void fin.offsetWidth; fin.classList.add('landing'); }
   }
 
+
+  /* ------------------------------------------------------- results: what the owner gets back */
+
+  function inrFmt(n) { return '₹' + Math.round(n).toLocaleString('en-IN'); }
+
+  function ppRow(label, value) {
+    const d = document.createElement('div');
+    const dt = document.createElement('dt'); dt.textContent = label;
+    const dd = document.createElement('dd'); dd.textContent = value;
+    d.append(dt, dd);
+    return d;
+  }
+
+  function renderResults(r) {
+    const p = r.passport || {};
+    $('pp-name').textContent = p.name || '—';
+    $('pp-shop').textContent = [p.shop, p.years != null ? p.years + ' ' + t('pp_years') : ''].filter(Boolean).join(' · ');
+    const g = $('pp-grid'); g.textContent = '';
+    if (p.monthly_sales) g.append(ppRow(t('pp_sales'), inrFmt(p.monthly_sales)));
+    if (p.cash_share != null) g.append(ppRow(t('pp_cash'), p.cash_share + ' / ' + (100 - p.cash_share)));
+    if (p.statement_days) g.append(ppRow(t('pp_checked'), p.statement_days + ' ' + t('pp_days')));
+    if (p.checks_total) g.append(ppRow(t('pp_checks'), p.checks_ok + ' / ' + p.checks_total));
+    if (p.afford_emi) g.append(ppRow(t('pp_afford'), inrFmt(p.afford_emi) + ' ' + t('pp_month')));
+    if (p.voice_minutes) g.append(ppRow(t('pp_voice'), p.voice_minutes + ' ' + t('pp_min')));
+    $('pp-seal').hidden = !(p.checks_total && p.checks_ok === p.checks_total);
+    $('pp-qr').src = r.qr_url || '';
+    $('pp-file').href = r.report_url || '#';
+    $('pp-share').href = 'https://wa.me/?text=' + encodeURIComponent(r.share_text || '');
+
+    const box = $('offers'); box.textContent = '';
+    (r.offers || []).forEach((o) => {
+      const c = document.createElement('div');
+      c.className = 'offer' + (o.best ? ' is-best' : '') + (o.status !== 'offer' ? ' is-notyet' : '');
+      const kind = S.ui === 'hi' && o.kind_hi ? o.kind_hi : o.kind;
+      let html = '<div class="of-head"><span class="of-name"></span><span class="of-kind"></span></div>';
+      if (o.best) html = '<span class="of-badge"></span>' + html;
+      c.innerHTML = html;
+      c.querySelector('.of-name').textContent = o.name;
+      c.querySelector('.of-kind').textContent = kind;
+      if (o.best) c.querySelector('.of-badge').textContent = t('of_best');
+      if (o.status === 'offer') {
+        const amt = document.createElement('div'); amt.className = 'of-amt'; amt.textContent = inrFmt(o.amount);
+        const emi = document.createElement('div'); emi.className = 'of-emi';
+        emi.textContent = inrFmt(o.emi) + ' ' + t('of_month') + ' · ' + o.months + ' ' + t('of_months');
+        const meta = document.createElement('div'); meta.className = 'of-meta';
+        meta.textContent = o.rate_pct + '% ' + t('of_rate') + ' · ' + inrFmt(o.total) + ' ' + t('of_total');
+        c.append(amt, emi, meta);
+      } else {
+        const ny = document.createElement('div'); ny.className = 'of-notyet'; ny.textContent = t('of_notyet');
+        const why = document.createElement('div'); why.className = 'of-meta'; why.textContent = o.reason || '';
+        c.append(ny, why);
+      }
+      box.append(c);
+    });
+
+    const tl = $('tips'); tl.textContent = '';
+    (r.tips || []).forEach((tp) => {
+      const li = document.createElement('li');
+      const b = document.createElement('b'); b.textContent = tp.title;
+      const sp = document.createElement('span'); sp.textContent = tp.text;
+      li.append(b, sp);
+      tl.append(li);
+    });
+    $('results').hidden = false;
+    $('sheet').hidden = true;
+    $('res-answers').textContent = t('res_answers');
+    $('results').scrollIntoView({ behavior: 'smooth', block: 'start' });
+  }
+
+  async function showResults(ep) {
+    try {
+      const res = await api('/api/result/' + encodeURIComponent(S.sid), {}, 12000);
+      const r = await res.json();
+      if (ep !== S.epoch) return;
+      renderResults(r);
+      // A beat after "Sent", Saakh tells the owner what their voice just got them.
+      await sleep(700);
+      if (ep !== S.epoch) return;
+      await speakAll(r.say || [], ep);
+      if (ep === S.epoch) setPhase('idle');
+    } catch (e) { log('results failed', e); }
+  }
+
+  function hideResults() {
+    $('results').hidden = true;
+    $('sheet').hidden = false;
+  }
+
   /* ------------------------------------------------------- notices, erase */
 
   let noticeAction = null;
@@ -2004,6 +2120,14 @@
     $('lang-grid').addEventListener('keydown', onLangKey);
     $('sb-done').addEventListener('click', finishSoundbox);
     $('restart-btn').addEventListener('click', () => resetToStart());
+    $('res-answers').addEventListener('click', () => {
+      const showingResults = !$('results').hidden;
+      $('results').hidden = showingResults;
+      $('sheet').hidden = !showingResults;
+      $('res-answers').textContent = t(showingResults ? 'res_hide' : 'res_answers');
+      // keep the toggle reachable while answers are shown
+      if (showingResults) $('sheet').after($('res-answers')); else $('results').append($('res-answers'));
+    });
     $('notice-btn').addEventListener('click', () => { const a = noticeAction; hideNotice(); if (a) a(); });
     $('erase-btn').addEventListener('click', openConfirm);
     $('erase-btn-2').addEventListener('click', openConfirm);

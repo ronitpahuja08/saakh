@@ -115,7 +115,38 @@
         <div class="readouts" id="readouts" aria-label="Status"></div>
       </header>
 
-      <div class="sheet">
+      <section class="results" id="results" hidden aria-labelledby="results-title">
+        <h2 class="results-title" id="results-title" data-i18n="res_title">What your voice got you</h2>
+        <p class="results-sub" data-i18n="res_sub">Talked once. Checked against your money. Here is what you walk away with.</p>
+
+        <article class="passport" aria-label="Business Passport">
+          <div class="pp-top">
+            <span class="pp-kicker" data-i18n="pp_kicker">Saakh Business Passport</span>
+            <span class="pp-seal" id="pp-seal">✓</span>
+          </div>
+          <div class="pp-name" id="pp-name"></div>
+          <div class="pp-shop" id="pp-shop"></div>
+          <dl class="pp-grid" id="pp-grid"></dl>
+          <div class="pp-foot">
+            <img class="pp-qr" id="pp-qr" alt="" width="84" height="84">
+            <div class="pp-actions">
+              <a class="btn btn-accent" id="pp-share" href="#" target="_blank" rel="noopener" data-i18n="pp_share">Share on WhatsApp</a>
+              <a class="btn btn-ghost-dark" id="pp-file" href="#" target="_blank" rel="noopener" data-i18n="pp_file">Open lender file</a>
+            </div>
+          </div>
+        </article>
+
+        <h3 class="res-h" data-i18n="res_offers">Offers from your file</h3>
+        <div class="offers" id="offers"></div>
+
+        <h3 class="res-h" data-i18n="res_coach">Your credit coach</h3>
+        <ul class="tips" id="tips"></ul>
+
+        <p class="res-fine" data-i18n="res_fine">Lenders A, B and C are simulated. Offers are estimates from your own numbers; a real lender decides. Saakh gives no score.</p>
+        <button class="link-btn" id="res-answers" type="button" data-i18n="res_answers">Show my answers</button>
+      </section>
+
+      <div class="sheet" id="sheet">
         <div class="sheet-progress" aria-hidden="true"><span id="progress-ink"></span></div>
         <div class="sheet-head">
           <div>

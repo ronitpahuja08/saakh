@@ -94,6 +94,11 @@ def _refresh_clips(s: dict):
         except ValueError:
             return False
     for k, sl in s["slots"].items():
+        if sl.get("from_story") and not has(k) and has("story"):
+            try:
+                shutil.copyfile(_clip_path(sid, "story"), _clip_path(sid, k))
+            except (OSError, ValueError):
+                pass
         sl["has_clip"] = has(k)
     for name, key in (("start", "consent_start"), ("send", "consent_send")):
         if s["consent"].get(name):
@@ -301,6 +306,27 @@ def qr(sid: str, request: Request):
     # Dark on WHITE with a full quiet zone: phone cameras can't read a QR on a transparent or dark background.
     segno.make(url, error="m").save(buf, kind="svg", scale=6, border=4, dark="#16213A", light="#FFFFFF")
     return Response(buf.getvalue(), media_type="image/svg+xml", headers={"Cache-Control": "no-store"})
+
+
+@app.get("/api/result/{sid}")
+def result(sid: str, request: Request):
+    """What the owner gets back: simulated offers, Business Passport, coaching, and what to say."""
+    s = get_session(sid)
+    if s is None:
+        return _err(404, "session_not_found")
+    from app import results  # lazy: results must never break the interview
+    with LOCK:
+        r = results.build(s)
+    base = public_base(request)
+    r["report_url"] = f"{base}/report/{sid}"
+    r["qr_url"] = f"/qr/{sid}.svg"
+    p = r["passport"]
+    bits = [x for x in [p.get("shop"), f"{p['years']} years" if p.get("years") is not None else "",
+                        f"about Rs {p['monthly_sales']:,} sales a month" if p.get("monthly_sales") else "",
+                        f"checked against {p['statement_days']} days of bank data" if p.get("statement_days") else ""] if x]
+    r["share_text"] = ("My Saakh Business Passport" + (f" ({p['name']})" if p.get("name") else "") + ": "
+                       + ", ".join(bits) + ". Built by voice. File: " + r["report_url"])
+    return r
 
 
 @app.get("/api/qr/{sid}")

@@ -6,6 +6,7 @@ CONSENT -> ASK(slot) <-> CONFIRM(slot) -> CROSSCHECK_LISTEN -> GAP_QUESTION -> R
 Languages: en-IN (default) and hi-IN are hand-written in MSG. Beta languages are built in English and
 each spoken sentence is machine-translated by Sarvam at the end of the turn (English on failure).
 """
+import os
 import re
 import threading
 from datetime import datetime, timedelta, timezone
@@ -123,6 +124,23 @@ MSG = {
     "c_years": {"en": "For {w} years.", "hi": "{w} साल से।"},
     "range": {"en": "{a} or {b}?", "hi": "{a} या {b}?"},
     "fixed_earlier": {"en": "Okay, I have changed {label} to {w}.", "hi": "ठीक है, {label} {w} कर दिया।"},
+    "story_q": {"en": ["Let us start with your shop.",
+                       "Tell me about it in your own words: what you sell and for how long, sales on a good day and a slow day, how much comes in cash, rent, stock, household spending, other instalments, and how much you need.",
+                       "Say as much as you like."],
+                "hi": ["चलिए आपकी दुकान से शुरू करते हैं।",
+                       "अपने शब्दों में बताइए: क्या बेचते हैं और कितने साल से, अच्छे दिन और हल्के दिन की बिक्री, कितना नकद आता है, किराया, माल, घर का खर्च, कोई और किस्त, और कितने रुपये चाहिए।",
+                       "जितना चाहें उतना बोलिए।"]},
+    "story_got": {"en": "Thank you. I noted {n} things from that.", "hi": "धन्यवाद। मैंने इसमें से {n} बातें लिख लीं।"},
+    "story_rest": {"en": "Just a few more questions.", "hi": "बस कुछ और सवाल।"},
+    "story_all": {"en": "That covers everything I need.", "hi": "मुझे जो चाहिए था, सब मिल गया।"},
+    "story_none": {"en": "No problem, I will ask one thing at a time.", "hi": "कोई बात नहीं, मैं एक-एक करके पूछती हूँ।"},
+    "afford_ok": {"en": "From your own numbers, you can afford an instalment of about {e} rupees a month, which supports a loan of about {p} rupees.",
+                  "hi": "आपके बताए हिसाब से आप महीने में लगभग {e} रुपये की किस्त भर सकते हैं, यानी लगभग {p} रुपये का लोन।"},
+    "afford_more": {"en": "That is more than the {n} rupees you asked for.", "hi": "यह आपके माँगे {n} रुपये से ज़्यादा है।"},
+    "afford_less": {"en": "That is less than the {n} rupees you asked for, so the officer may suggest a smaller amount or a longer term.",
+                    "hi": "यह आपके माँगे {n} रुपये से कम है, इसलिए अधिकारी कम रकम या ज़्यादा समय सुझा सकते हैं।"},
+    "afford_none": {"en": "From your own numbers, your current spending leaves little room for a new instalment; the officer will go through options with you.",
+                    "hi": "आपके बताए हिसाब से अभी के खर्च के बाद नई किस्त की गुंजाइश कम है; अधिकारी आपसे विकल्पों पर बात करेंगे।"},
     "range_share": {"en": "{a} or {b} out of a hundred?", "hi": "सौ में से {a} या {b}?"},
     "range_years": {"en": "{a} years or {b} years?", "hi": "{a} साल या {b} साल?"},
     "soundbox_intro": {"en": ["Now I will listen to your soundbox.", "Play the payment sounds, then say 'stop'."],
@@ -416,6 +434,8 @@ def _progress_for(session) -> int:
     st, f = session["state"], session["flow"]
     if st == "CONSENT":
         return 1
+    if st == "STORY":
+        return 2
     n = len(ORDER)
     if st == "CONFIRM" and f.get("mode") == "fix":
         return n + 3
@@ -501,7 +521,7 @@ def _expect(session) -> str:
         if f.get("range"):
             return "amount"
         return "text" if SLOT.get(f.get("slot"), {}).get("kind") in ("text", "years") else "amount"
-    if st in ("GAP_QUESTION", "READBACK", "FIX"):
+    if st in ("GAP_QUESTION", "READBACK", "FIX", "STORY"):
         return "free"
     return "none"
 
@@ -525,6 +545,8 @@ def _clip_for(session):
     st, f = session["state"], session["flow"]
     if st == "CONSENT":
         return "consent_start"
+    if st == "STORY":
+        return "story"
     if st in ("ASK", "FIX") and f.get("slot") and not f.get("range") and not f.get("shop_partial"):
         return f["slot"]
     if st == "CONFIRM" and f.get("slot"):
@@ -663,9 +685,9 @@ def _advance(session, prefix=None, heard=None):
     if f["mode"] == "fix":
         f["mode"] = "interview"
         return _readback(session, prefix=prefix, heard=heard)
-    i = ORDER.index(f["slot"]) if f.get("slot") in ORDER else -1
-    if i + 1 < len(ORDER):
-        return _ask(session, ORDER[i + 1], prefix=prefix, heard=heard)
+    nxt = _next_pending(session, f.get("slot"))
+    if nxt:
+        return _ask(session, nxt, prefix=prefix, heard=heard)
     return _start_crosscheck(session, prefix=prefix, heard=heard)
 
 
@@ -1221,6 +1243,177 @@ def _earlier_correction(session, text, scan):
     return _reask(session, [ack])
 
 
+# --------------------------------------------------------------------------- story: one open answer fills the record
+
+# Phrases checked BEFORE the read-back keywords: "another loan" is an EMI, not the loan being asked for.
+STORY_FIRST = [
+    (("another loan", "other loan", "existing loan", "previous loan", "old loan", "running loan", "loan instalment",
+      "loan installment", "दूसरा लोन", "दूसरे लोन", "पुराना लोन", "पुराने लोन", "चल रहा लोन", "और लोन"), "other_emi"),
+]
+# Extra words that only make sense in a free story ("I need fifty thousand", "we sell groceries").
+STORY_KEYWORDS = [
+    (("चाहिए", "चाहिये", "chahiye", "need", "needs", "want", "loan", "लोन"), "loan_need"),
+    (("बेचते", "बेचती", "बेचता", "sell", "sells", "selling", "दुकान", "dukan", "shop", "store", "साल", "saal",
+      "years", "year", "running"), "shop_type_years"),
+]
+_STORY_SKIP = {"sale", "sales", "bikri", "बिक्री", "amount", "रकम"}  # too vague in a story
+_CLAUSE_SPLIT = re.compile(r"[.!?।;\n]+|(?<!\d),|,(?!\d)|\band\b|\bthen\b|\balso\b|\bबाकी\b|और|फिर|तथा", re.I)
+
+
+def _story_matches(clause: str):
+    """All (pos, slot) keyword hits in a clause, most specific words first, no overlaps."""
+    t = clause.lower()
+    hits = []
+    for words, sid in STORY_FIRST + list(FIX_KEYWORDS) + STORY_KEYWORDS:
+        for w in words:
+            w = w.lower()
+            if w in _STORY_SKIP:
+                continue
+            if w.isascii():
+                it = [(m.start(), m.end()) for m in re.finditer(r"\b" + re.escape(w) + r"\b", t)]
+            else:
+                it, i = [], t.find(w)
+                while i >= 0:
+                    it.append((i, i + len(w)))
+                    i = t.find(w, i + 1)
+            for a, b in it:
+                if not any(a < hb and b > ha for ha, hb, _ in hits):
+                    hits.append((a, b, sid))
+    return sorted(hits)
+
+
+def extract_story(session, text: str) -> dict:
+    """{slot: pending} for every figure found in a free description of the shop."""
+    found = {}
+    shop_type = ""
+    raw = (text or "").strip()
+    if not raw:
+        return found
+    m = _NAME_LEAD.match(raw)
+    if m:
+        nm = name_from(re.split(r"[.,!?।;]| and | और ", raw[m.start():], maxsplit=1)[0])
+        if nm and len(nm.split()) <= 4:
+            found["name"] = {"value": nm, "flags": [], "extra_text": "",
+                             "transcript": re.split(r"[.!?।]", raw, maxsplit=1)[0].strip()}
+    for clause in _CLAUSE_SPLIT.split(_scan(session, raw)):
+        clause = (clause or "").strip()
+        if not clause:
+            continue
+        hits = _story_matches(clause)
+        if _OWN_RE.search(clause) and not any(s == "rent" for _, _, s in hits) and "rent" not in found:
+            if re.search(r"(दुकान|shop|store|premises|place|जगह|अपनी)", clause, re.I):
+                found["rent"] = {"value": 0, "flags": ["own"], "extra_text": "", "transcript": clause}
+                continue
+        if not hits:
+            continue
+        # one segment per keyword: "good day ten thousand slow day five thousand"
+        segs = []
+        for i, (a, _b, sid) in enumerate(hits):
+            end = hits[i + 1][0] if i + 1 < len(hits) else len(clause)
+            start = 0 if i == 0 else a
+            if segs and segs[-1][0] == sid:
+                segs[-1] = (sid, segs[-1][1] + clause[start:end])
+            else:
+                segs.append((sid, clause[start:end]))
+        for sid, seg in segs:
+            if sid in found or sid == "name":
+                continue
+            meta = SLOT[sid]
+            p = _parse(session, seg, meta["kind"])
+            if p is None:
+                if sid == "shop_type_years":
+                    shop_type = shop_type or _clean(seg, _SHOP_FILLER)
+                continue
+            if "range" in p["flags"]:
+                continue
+            v = p["value"]
+            if not p["flags"] and not (meta["lo"] <= v <= meta["hi"]):
+                continue
+            if _too_small_amount(sid, p):
+                continue  # "ten" for a day's sales: ask instead of guessing
+            extra = ""
+            if sid == "shop_type_years":
+                extra = _clean(p.get("remainder", ""), _SHOP_FILLER) or shop_type
+            elif sid == "loan_need":
+                extra = _clean(p.get("remainder", ""), _PURPOSE_FILLER)
+            # each figure keeps only its own words, not the whole story
+            found[sid] = {"value": v, "flags": p["flags"], "extra_text": extra, "transcript": seg.strip(" ,.")}
+    if "shop_type_years" in found and not found["shop_type_years"]["extra_text"] and shop_type:
+        found["shop_type_years"]["extra_text"] = shop_type
+    return found
+
+
+def story_enabled() -> bool:
+    """The open 'tell me about your shop' turn after consent. On by default; SAAKH_STORY=0 turns it off."""
+    return os.environ.get("SAAKH_STORY", "1").strip() != "0"
+
+
+def _next_pending(session, after=None):
+    """The first question not yet answered, after slot `after` (or from the start)."""
+    i = ORDER.index(after) if after in ORDER else -1
+    for sid in ORDER[i + 1:]:
+        if session["slots"][sid].get("status") not in ("confirmed", "corrected"):
+            return sid
+    return None
+
+
+def _ask_story(session, heard=None):
+    f = session["flow"]
+    session["state"] = "STORY"
+    f.update({"slot": None, "pending": None, "tries": 0, "silence": 0, "range": None, "mode": "interview"})
+    return _prompt_turn(session, L(session, "story_q"), heard=heard)
+
+
+def _story_answer(session, text):
+    found = extract_story(session, text)
+    for sid, pending in found.items():
+        _commit(session, sid, pending, "confirmed")
+        session["slots"][sid]["from_story"] = True
+    session["flow"]["story_slots"] = list(found)
+    heard = _heard_text(text, bool(found))
+    nxt = _next_pending(session)
+    if not found:
+        return _ask(session, nxt or ORDER[0], prefix=[T(session, "story_none")], heard=heard)
+    got = T(session, "story_got", n=len(found))
+    if nxt is None:
+        return _start_crosscheck(session, prefix=[got, T(session, "story_all")], heard=heard)
+    return _ask(session, nxt, prefix=[got, T(session, "story_rest")], heard=heard)
+
+
+def affordability(session) -> dict | None:
+    """What the owner's own numbers support, by RBI's 'repayments within half of income' rule.
+    Arithmetic only; an estimate for the owner, never a decision."""
+    a = session.get("analysis") or {}
+    rbi = a.get("rbi") if isinstance(a.get("rbi"), dict) else None
+    lo = session.get("loan") or {}
+    if not rbi or rbi.get("repayment_cap") is None:
+        return None
+    room = float(rbi.get("repayment_cap") or 0) - float(rbi.get("existing_emi") or 0)
+    rate = float(lo.get("annual_rate") or loan.annual_rate()) / 12
+    n = int(lo.get("months") or loan.MONTHS)
+    if room <= 0:
+        return {"room": 0, "principal": 0}
+    principal = room * (1 - (1 + rate) ** -n) / rate if rate > 0 else room * n
+    r = lambda x, step: int(round(x / step) * step)
+    return {"room": r(room, 50), "principal": r(principal, 1000)}
+
+
+def afford_sentences(session) -> list:
+    af = affordability(session)
+    if af is None:
+        return []
+    if af["principal"] < 1000:
+        return [T(session, "afford_none")]
+    out = [T(session, "afford_ok", e=_w(session, af["room"]), p=_w(session, af["principal"]))]
+    need = _val(session, "loan_need")
+    if isinstance(need, (int, float)) and need > 0:
+        if af["principal"] >= need * 1.1:
+            out.append(T(session, "afford_more", n=_w(session, need)))
+        elif af["principal"] < need * 0.9:
+            out.append(T(session, "afford_less", n=_w(session, need)))
+    return out
+
+
 def handle(session, transcript: str = "", event: str = "answer", transcript_en: str | None = None) -> dict:
     text = (transcript or "").strip()
     st = session["state"]
@@ -1245,6 +1438,11 @@ def handle(session, transcript: str = "", event: str = "answer", transcript_en: 
             return _finish_crosscheck(session)
         return turn(session, [], listen="soundbox")
 
+    if st == "STORY":
+        if event == "silence" or not text:
+            return _ask(session, ORDER[0], prefix=[T(session, "story_none")])
+        return _story_answer(session, text)
+
     if event == "silence" or not text:
         return _silence(session)
     f["silence"] = 0
@@ -1255,6 +1453,8 @@ def handle(session, transcript: str = "", event: str = "answer", transcript_en: 
         if yn == "yes":
             session["consent"]["start"] = {"ts": now_iso(), "transcript": text,
                                            "has_clip": bool((session["consent"].get("start") or {}).get("has_clip"))}
+            if story_enabled():
+                return _ask_story(session, heard=_heard_yn(session, text, "yes"))
             return _ask(session, ORDER[0], heard=_heard_yn(session, text, "yes"))
         if yn == "no":
             session["state"] = "ENDED"
