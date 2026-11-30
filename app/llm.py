@@ -13,12 +13,21 @@ PROMPT = (
 )
 
 
+def _key() -> str:
+    k = os.environ.get("LLM_API_KEY", "").strip()
+    v = k.lower()
+    # Dummy values from .env.example count as "not set".
+    if v.startswith(("your-", "your_", "<")) or v.endswith("-here") or v in {"changeme", "placeholder", "xxx"}:
+        return ""
+    return k
+
+
 def is_set() -> bool:
-    return bool(os.environ.get("LLM_API_KEY", "").strip())
+    return bool(_key())
 
 
 def summarise_explanation(hindi_text: str) -> str | None:
-    key = os.environ.get("LLM_API_KEY", "").strip()
+    key = _key()
     if not key or not hindi_text or not hindi_text.strip():
         return None
     try:

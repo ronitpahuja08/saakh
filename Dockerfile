@@ -9,7 +9,7 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
 WORKDIR /srv
 
 COPY requirements.txt pytest.ini ./
-RUN pip install -r requirements.txt
+RUN pip install --timeout 60 --retries 5 -r requirements.txt
 
 COPY app/ app/
 COPY demo/ demo/

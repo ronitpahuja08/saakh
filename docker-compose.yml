@@ -2,12 +2,16 @@ services:
   saakh:
     build: .
     ports:
-      - "8000:8000"
-    # Optional: works with no .env file at all.
-    env_file:
-      - path: .env
-        required: false
+      - "8000:8000" # open http://localhost:8000 ; change the LEFT number if 8000 is busy
+    # Works with no .env file at all. If a .env file exists next to this file,
+    # Docker Compose reads it automatically and fills in the values below.
     environment:
+      SARVAM_API_KEY: ${SARVAM_API_KEY:-}
+      SARVAM_STT_MODEL: ${SARVAM_STT_MODEL:-}
+      SARVAM_TTS_MODEL: ${SARVAM_TTS_MODEL:-}
+      SARVAM_TTS_SPEAKER: ${SARVAM_TTS_SPEAKER:-}
+      LLM_API_KEY: ${LLM_API_KEY:-}
+      LLM_MODEL: ${LLM_MODEL:-}
       CROSSCHECK_SOURCE: ${CROSSCHECK_SOURCE:-both}
       LOAN_ANNUAL_RATE: ${LOAN_ANNUAL_RATE:-0.24}
       # The container always listens on 8000 so the port mapping above holds.

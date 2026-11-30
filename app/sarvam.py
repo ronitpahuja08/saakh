@@ -26,8 +26,15 @@ CACHE_DIR: Path | None = None            # set by main.py to {DATA_DIR}
 _POOL = ThreadPoolExecutor(max_workers=8)
 
 
+def is_placeholder(value: str) -> bool:
+    """True for the dummy values in .env.example, so a copied but unedited .env counts as 'not set'."""
+    v = value.strip().lower()
+    return v.startswith(("your-", "your_", "<")) or v.endswith("-here") or v in {"changeme", "placeholder", "xxx"}
+
+
 def key() -> str:
-    return os.environ.get("SARVAM_API_KEY", "").strip()
+    k = os.environ.get("SARVAM_API_KEY", "").strip()
+    return "" if is_placeholder(k) else k
 
 
 def enabled() -> bool:
