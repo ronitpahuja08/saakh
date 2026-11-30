@@ -122,6 +122,7 @@ MSG = {
     "c_years_t": {"en": "{t}, for {w} years.", "hi": "{t}, {w} साल से।"},
     "c_years": {"en": "For {w} years.", "hi": "{w} साल से।"},
     "range": {"en": "{a} or {b}?", "hi": "{a} या {b}?"},
+    "fixed_earlier": {"en": "Okay, I have changed {label} to {w}.", "hi": "ठीक है, {label} {w} कर दिया।"},
     "range_share": {"en": "{a} or {b} out of a hundred?", "hi": "सौ में से {a} या {b}?"},
     "range_years": {"en": "{a} years or {b} years?", "hi": "{a} साल या {b} साल?"},
     "soundbox_intro": {"en": ["Now I will listen to your soundbox.", "Play the payment sounds, then say 'stop'."],
@@ -728,7 +729,32 @@ def _slot_answer(session, text, prefix=None):
         mid = {"share": "range_share", "years": "range_years"}.get(meta["kind"], "range")
         return _prompt_turn(session, [_cap(T(session, mid, a=a, b=b))], heard=_heard_amount(session, sid, text, p),
                             prefix=prefix)
+    small = _too_small_amount(sid, p)
+    if small:
+        # "ten" for a day's sales is almost always a cut-off or misheard "ten thousand": ask which
+        f["range"] = {"low": p["value"], "high": small}
+        session["state"] = "FIX" if f["mode"] == "fix" else "ASK"
+        a, b = _w(session, p["value"]), _w(session, small)
+        return _prompt_turn(session, [_cap(T(session, "range", a=a, b=b))], heard=_heard_amount(session, sid, text, p),
+                            prefix=prefix)
     return _to_confirm(session, sid, p, text, prefix=prefix)
+
+
+# Below these, a money answer is probably misheard ("ten" for "ten thousand").
+_SOFT_FLOOR = {"rent": 100, "stock_monthly": 100, "household_monthly": 100, "other_emi": 100}
+
+
+def _too_small_amount(sid, p):
+    """The 'thousand' reading of a suspiciously small amount, or None."""
+    meta = SLOT[sid]
+    if meta["kind"] not in ("rupees", "rent", "emi") or {"own", "none", "range"} & set(p.get("flags") or []):
+        return None
+    v = p.get("value")
+    floor = max(meta["lo"], _SOFT_FLOOR.get(sid, 0))
+    if not isinstance(v, int) or v <= 0 or v >= floor or v >= 1000:
+        return None
+    big = v * 1000
+    return big if big <= meta["hi"] else None
 
 
 def _confirm_answer(session, text):
@@ -1036,6 +1062,31 @@ def _to_send(session, heard=None):
     return t
 
 
+# A correction to an EARLIER answer, said while answering another question:
+# "five thousand. actually on a good day I earn twelve thousand, not ten".
+_CORRECTION_CUE = re.compile(
+    r"(\bactually\b|\bsorry\b|\bi meant\b|\bi mean\b|\bcorrection\b|\bnot\b|\bwrong\b|\bchange\b|"
+    r"\binstead\b|\bmistake\b|\bearlier\b|असल में|दरअसल|गलत|ग़लत|नहीं|सॉरी|माफ़|माफ|बदल|बल्कि|पहले)", re.I)
+_BUT_RE = re.compile(r"(\bbut\b|\brather\b|बल्कि|लेकिन|पर\s)", re.I)
+
+
+def find_fix_slot(text: str):
+    """(slot id, position of the keyword) for the most specific slot named in text, or (None, -1)."""
+    t = (text or "").lower()
+    for words, sid in FIX_KEYWORDS:
+        for w in words:
+            w = w.lower()
+            if w.isascii():
+                m = re.search(r"\b" + re.escape(w) + r"\b", t)
+                if m:
+                    return sid, m.start()
+            else:
+                i = t.find(w)
+                if i >= 0:
+                    return sid, i
+    return None, -1
+
+
 def match_fix_slot(text: str):
     t = (text or "").lower()
     for words, sid in FIX_KEYWORDS:
@@ -1127,6 +1178,49 @@ def _silence(session):
 
 # --------------------------------------------------------------------------- entry point
 
+def _earlier_correction(session, text, scan):
+    """Apply 'actually, on a good day I earn twelve thousand' to an already-answered slot.
+
+    Only fires when the words name a different slot that was asked before this one, there is a
+    correction cue (actually / not / गलत ...), and that slot's part of the sentence holds a number.
+    Whatever comes before the correction is still treated as the answer to the current question."""
+    f = session["flow"]
+    cur = f.get("slot")
+    if f.get("mode") == "fix" or cur not in ORDER or not _CORRECTION_CUE.search(scan):
+        return None
+    sid2, pos = find_fix_slot(scan)
+    if not sid2 or sid2 == cur or ORDER.index(sid2) >= ORDER.index(cur):
+        return None
+    meta2 = SLOT[sid2]
+    if meta2["kind"] == "text":
+        return None
+    seg = scan[pos:]
+    but = _BUT_RE.search(seg)
+    if but and re.search(r"(\bnot\b|नहीं)", seg[:but.start()]):
+        seg = seg[but.end():]  # "not ten but twelve thousand"
+    p = _parse(session, seg, meta2["kind"])
+    if p is None or "range" in p["flags"] or not (meta2["lo"] <= p["value"] <= meta2["hi"] or p["flags"]):
+        return None
+    old = session["slots"][sid2]
+    _commit(session, sid2, {"value": p["value"], "flags": p["flags"], "extra_text": old.get("extra_text") or "",
+                            "transcript": text}, "corrected")
+    label = SLOT[sid2]["label_hi"] if _cat(session) == "hi" else SLOT[sid2]["label_en"].lower()
+    ack = T(session, "fixed_earlier", label=label, w=_words(session, sid2, p["value"], p["flags"]))
+    cue = _CORRECTION_CUE.search(scan)
+    before = scan[:min(pos, cue.start() if cue else pos)].strip(" ,.।-")
+    st = session["state"]
+    if st == "CONFIRM":
+        pending = f.get("pending")
+        if before and _yn(session, before) in ("yes", "no"):
+            r = _confirm_answer(session, before)
+            r["say"] = [ack] + list(r.get("say") or [])
+            return r
+        return _prompt_turn(session, [ack] + _confirm_say(session, cur, pending), set_prompt=False)
+    if before and _parse(session, before, SLOT[cur]["kind"]) is not None:
+        return _slot_answer(session, before, prefix=[ack])
+    return _reask(session, [ack])
+
+
 def handle(session, transcript: str = "", event: str = "answer", transcript_en: str | None = None) -> dict:
     text = (transcript or "").strip()
     st = session["state"]
@@ -1171,6 +1265,9 @@ def handle(session, transcript: str = "", event: str = "answer", transcript_en: 
     if st in ("ASK", "CONFIRM") or (st == "FIX" and f.get("slot")):
         if _LATER.search(scan):
             return _skip_slot(session, heard=_heard_text(text))
+        fixed = _earlier_correction(session, text, scan)
+        if fixed is not None:
+            return fixed
         if st == "CONFIRM":
             return _confirm_answer(session, text)
         if f.get("range"):

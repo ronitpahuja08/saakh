@@ -45,6 +45,9 @@ To lend to them, a microfinance lender or NBFC sends an officer who spends close
 
 1. **Choose a language and agree to start.** English and Hindi work out of the box. Bengali, Tamil, Telugu, Marathi, Gujarati, Kannada, Malayalam and Punjabi are beta and need a Sarvam key.
 2. **Ten spoken questions,** one at a time. Every answer is read back and confirmed ("Is that right?"). Saying "no" asks again; "later" skips a question.
+   - **Fix an earlier answer at any time,** mid-sentence: while answering the slow-day question, say *"Five thousand. Actually, on a good day I earn twelve thousand, not ten."* Saakh updates the good-day figure, says so, and keeps the slow-day answer. Works in Hindi too (*"असल में अच्छे दिन में बारह हज़ार…"*).
+   - **Suspiciously small amounts are checked:** if it hears "ten" for a day's sales (a cut-off "ten… thousand"), it asks *"Ten or ten thousand?"* instead of moving on.
+   - **Listening is forgiving:** quiet voices are picked up, it waits for natural pauses, and if Sarvam has a hiccup it retries the same recording before falling back to Chrome for that one answer.
 3. **Payments heard today:** Saakh listens to the shop's payment soundbox announcements (the Paytm or PhonePe speaker) and adds them up, as a live sample.
 4. **Bank statement checks,** plain arithmetic with every formula shown:
    - `upi_sales`: stated daily sales × non-cash share vs UPI money per day in the statement
@@ -56,7 +59,7 @@ To lend to them, a microfinance lender or NBFC sends an officer who spends close
    Gaps over 30% are asked about out loud, at most two, always as a question ("Do most customers pay in cash?"), never as an accusation. If the answer gives a new cash share ("about seventy out of a hundred in cash"), Saakh recalculates and says whether it now matches.
 5. **Read-back** of the whole profile. Anything can be corrected by voice ("the rent is wrong").
 6. **The true cost of the loan,** spoken: monthly instalment, total repaid, cost per day.
-7. **A spoken "yes" sends it.** The lender file opens: the interview with a play button on every number, the checks, the cash flow, RBI microfinance indicators (household income limit, repayments within half of income) and the officer's decision panel.
+7. **A spoken "yes" sends it.** The lender file opens with an **Officer's brief** at the top: the key numbers (loan, instalment, what the business earns, what's left each month), what needs attention, what to ask on the visit, and what is consistent. Below it: every answer with a play button in the owner's voice, the checks with formulas, the cash flow, RBI microfinance indicators (household income limit, repayments within half of income) and the officer's decision panel. A QR code opens the file on a phone (set `PUBLIC_URL`, see below).
 8. **Lender page** (`/lender`): the list of applications. The loan officer records approve, approve a lower amount, field visit, more information or decline, with their name. **Saakh itself never decides and gives no score.**
 
 ---
@@ -99,6 +102,7 @@ The app starts and runs the full flow with **no keys**. Keys only add extras. Th
 | `LLM_API_KEY` / `LLM_MODEL` | One-line English summary of the owner's explanations in the lender file (Anthropic Claude) | Raw transcript shown; the page says "scripted mode" (key not set) | Paid per use, optional |
 | `CROSSCHECK_SOURCE` | `both` (soundbox, then statement), `soundbox` or `statement` | `both` | — |
 | `LOAN_ANNUAL_RATE` | Illustrative interest rate for the spoken loan cost | `0.24` (24% a year) | — |
+| `PUBLIC_URL` | Address a phone can open, used in the lender file's QR code: your live link, or your computer's Wi-Fi address like `http://192.168.1.20:8000` (same Wi-Fi) | The address the page was opened on. `localhost` only works on the computer itself, and the page says so under the QR | — |
 | `PORT`, `DATA_DIR` | Server port and storage folder | `8000`, `/data` | — |
 
 To use keys:
@@ -166,7 +170,7 @@ demo/
   sample-statement.csv  three-month sample bank statement (default)
   statement.csv         older 30-day sample (CROSSCHECK_SOURCE=statement)
   soundbox/             simulated announcement clips
-tests/             pytest suites (340+ tests)
+tests/             pytest suites (350+ tests)
 docs/              PRD.md (product spec), CONTRACT.md (API contract)
 ```
 

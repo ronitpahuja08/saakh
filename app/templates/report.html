@@ -35,6 +35,43 @@
     <p class="notice" role="note"><span class="notice-mark">Notice</span><span>Prototype: simulated lender and payment data{% if demo %}<span class="notice-demo"><b>Demo application.</b> A prepared example, not a real applicant.</span>{% endif %}</span></p>
   </header>
 
+  {% if brief and (brief.stats or brief.attention or brief.consistent) %}
+  <section class="brief" aria-labelledby="brief-title">
+    <div class="brief-head">
+      <h2 id="brief-title">Officer’s brief</h2>
+      <p class="brief-line{% if brief.all_clear %} is-clear{% endif %}">{{ brief.headline }}</p>
+    </div>
+    {% if brief.stats %}
+    <div class="brief-stats">
+      {% for st in brief.stats %}
+      <div class="stat{% if st.tone %} is-{{ st.tone }}{% endif %}">
+        <span class="stat-label">{{ st.label }}</span>
+        <span class="stat-value">{{ st.value }}</span>
+        {% if st.sub %}<span class="stat-sub">{{ st.sub }}</span>{% endif %}
+      </div>
+      {% endfor %}
+    </div>
+    {% endif %}
+    <div class="brief-cols">
+      <div class="brief-col col-attention">
+        <h3>Needs your attention</h3>
+        {% if brief.attention %}<ul>{% for x in brief.attention %}<li>{{ x }}</li>{% endfor %}</ul>
+        {% else %}<p class="brief-none">Nothing flagged.</p>{% endif %}
+      </div>
+      <div class="brief-col col-visit">
+        <h3>Ask on your visit</h3>
+        <ul>{% for x in brief.visit %}<li>{{ x }}</li>{% endfor %}</ul>
+      </div>
+      <div class="brief-col col-ok">
+        <h3>Consistent</h3>
+        {% if brief.consistent %}<ul>{% for x in brief.consistent %}<li>{{ x }}</li>{% endfor %}</ul>
+        {% else %}<p class="brief-none">No checks consistent yet.</p>{% endif %}
+      </div>
+    </div>
+    <p class="brief-foot">Below: every answer with the owner’s own recording (press play), then what the money shows. Saakh does not score or decide.</p>
+  </section>
+  {% endif %}
+
   <div class="ledger">
     <div class="row row-heads" aria-hidden="true">
       <span class="c-margin"></span>

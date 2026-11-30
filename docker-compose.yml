@@ -14,6 +14,7 @@ services:
       LLM_MODEL: ${LLM_MODEL:-}
       CROSSCHECK_SOURCE: ${CROSSCHECK_SOURCE:-both}
       LOAN_ANNUAL_RATE: ${LOAN_ANNUAL_RATE:-0.24}
+      PUBLIC_URL: ${PUBLIC_URL:-}
       # The container always listens on 8000 so the port mapping above holds.
       PORT: "8000"
       DATA_DIR: /data

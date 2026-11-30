@@ -4,6 +4,7 @@ import base64
 import hashlib
 import json
 import os
+import time
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
@@ -65,19 +66,22 @@ def transcribe(audio: bytes, filename: str = "clip.webm", content_type: str = "a
             "language_code": language if (language in LANGS or language == "unknown") else "hi-IN"}
     if model.startswith("saaras:v4") and language == "hi-IN":
         data["keyterms"] = json.dumps(KEYTERMS, ensure_ascii=False)
-    for _ in range(2):  # one retry on an empty / non-JSON body
+    for attempt in range(3):  # retry on rate limits, server errors, timeouts and broken bodies
         try:
             r = httpx.post(f"{BASE}/speech-to-text", headers={"api-subscription-key": key()},
                            data=data, files={"file": (filename, audio, content_type or "audio/webm")},
-                           timeout=15.0)
-            if r.status_code != 200:
-                return None
-            t = r.json().get("transcript")
-            return t.strip() if isinstance(t, str) else None
+                           timeout=20.0)
+            if r.status_code == 200:
+                t = r.json().get("transcript")
+                return t.strip() if isinstance(t, str) else None
+            print(f"[sarvam stt] HTTP {r.status_code} (attempt {attempt + 1}): {r.text[:200]}", flush=True)
+            if r.status_code not in (408, 429, 500, 502, 503, 504):
+                return None  # a bad request won't get better by retrying
         except ValueError:
-            continue
-        except Exception:
-            return None
+            print(f"[sarvam stt] non-JSON body (attempt {attempt + 1})", flush=True)
+        except Exception as e:  # timeout or network error
+            print(f"[sarvam stt] {type(e).__name__} (attempt {attempt + 1})", flush=True)
+        time.sleep(0.4 * (attempt + 1))
     return None
 
 

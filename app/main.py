@@ -278,14 +278,38 @@ def report(sid: str, request: Request):
                             f"<p>Report unavailable ({type(e).__name__}).</p>", status_code=500)
 
 
+def public_base(request: Request) -> str:
+    """Address a phone can open. PUBLIC_URL wins (a deployed link, or http://<laptop-wifi-ip>:8000);
+    otherwise the address this page was opened on. 'localhost' only works on the laptop itself."""
+    env = os.environ.get("PUBLIC_URL", "").strip().rstrip("/")
+    if env and not env.lower().startswith(("your-", "<")) and env.startswith(("http://", "https://")):
+        return env
+    return str(request.base_url).rstrip("/")
+
+
+def _is_local(url: str) -> bool:
+    host = (url.split("://", 1)[-1].split("/", 1)[0].split(":", 1)[0]).lower()
+    return host in ("localhost", "127.0.0.1", "0.0.0.0", "::1", "[::1]")
+
+
 @app.get("/qr/{sid}.svg")
 def qr(sid: str, request: Request):
     if get_session(sid) is None:
         return _err(404, "session_not_found")
-    url = str(request.base_url).rstrip("/") + f"/report/{sid}"
+    url = public_base(request) + f"/report/{sid}"
     buf = io.BytesIO()
-    segno.make(url, error="m").save(buf, kind="svg", scale=6, border=2, dark="#16213A", light=None)
-    return Response(buf.getvalue(), media_type="image/svg+xml")
+    # Dark on WHITE with a full quiet zone: phone cameras can't read a QR on a transparent or dark background.
+    segno.make(url, error="m").save(buf, kind="svg", scale=6, border=4, dark="#16213A", light="#FFFFFF")
+    return Response(buf.getvalue(), media_type="image/svg+xml", headers={"Cache-Control": "no-store"})
+
+
+@app.get("/api/qr/{sid}")
+def qr_info(sid: str, request: Request):
+    """Where the QR points, and whether a phone can reach it."""
+    if get_session(sid) is None:
+        return _err(404, "session_not_found")
+    base = public_base(request)
+    return {"url": base + f"/report/{sid}", "phone_reachable": not _is_local(base)}
 
 
 # --------------------------------------------------------------------------- Sarvam voice proxy

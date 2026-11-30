@@ -58,6 +58,7 @@
       sb_waiting: 'Waiting for a payment announcement',
       open_file: 'Open lender file',
       qr_caption: 'Scan to open the file on a phone',
+      qr_local: 'Phone scan needs this page opened from your computer’s Wi-Fi address (e.g. http://192.168.x.x:8000) or a public link. On this computer, use the button.',
       qr_alt: 'QR code for the lender file',
       ended: 'The conversation has ended. Nothing more will be recorded.',
       restart: 'Start again',
@@ -141,6 +142,7 @@
       sb_waiting: 'भुगतान की आवाज़ का इंतज़ार है',
       open_file: 'लोन फ़ाइल खोलें',
       qr_caption: 'फ़ोन से स्कैन करके फ़ाइल देखें',
+      qr_local: 'फ़ोन से स्कैन के लिए यह पेज कंप्यूटर के Wi-Fi पते (जैसे http://192.168.x.x:8000) या पब्लिक लिंक से खोलें। इस कंप्यूटर पर बटन दबाएँ।',
       qr_alt: 'लोन फ़ाइल का QR कोड',
       ended: 'बातचीत बंद हुई। अब कुछ रिकॉर्ड नहीं होगा।',
       restart: 'फिर से शुरू करें',
@@ -712,7 +714,7 @@
 
   // Energy end-of-speech detector with an adaptive noise floor.
   function vad(ep, o) {
-    const quietMs = o.quietMs || 1100;
+    const quietMs = o.quietMs || 1700;
     const maxMs = o.maxMs || 20000;
     const minSpeechMs = o.minSpeechMs || 300;
     const an = S.micAn;
@@ -741,7 +743,7 @@
         floor = rms < floor ? floor * 0.8 + rms * 0.2 : floor * (1 - up) + rms * up;
         floor = Math.min(Math.max(floor, 0.0015), 0.08);
         if (calibrating) return;
-        const startThr = Math.max(floor * 3.2, 0.014);
+        const startThr = Math.max(floor * 2.6, 0.008); // quiet voices count; no need to shout
         if (rms > startThr) {
           above += dt;
           if (above >= 90) {
@@ -755,7 +757,7 @@
           above = 0;
         }
       } else {
-        const endThr = Math.max(floor * 2, 0.009);
+        const endThr = Math.max(floor * 1.8, 0.0055);
         if (rms > endThr) { speechMs += dt; quiet = 0; } else { quiet += dt; }
         if (quiet >= quietMs || now - startedAt >= maxMs) {
           if (speechMs >= minSpeechMs) {
@@ -793,6 +795,23 @@
     renderBadges();
   }
 
+  // Sarvam transcription with one retry of the same recording. Returns null if both fail.
+  async function transcribeWithRetry(blob, purpose, ep) {
+    for (let i = 0; i < 2; i++) {
+      try {
+        const res = await transcribe(blob, purpose);
+        S.sttFails = 0;
+        return res;
+      } catch (e) {
+        if (ep !== S.epoch) return null;
+        log('sarvam stt failed', e && e.status, 'attempt', i + 1);
+        if (i === 0) await sleep(400);
+      }
+    }
+    S.sttFails = (S.sttFails || 0) + 1;
+    return null;
+  }
+
   function micOffLabel() {
     return S.debug ? t('no_mic_debug') : t('mic_off_type');
   }
@@ -822,23 +841,20 @@
         const blob = rec ? await rec.stop() : null;
         if (ep !== S.epoch) return;
         if (!blob) { listenSarvam(ep); return; }
-        let res;
-        try {
-          res = await transcribe(blob, 'answer');
-        } catch (e) {
-          if (ep !== S.epoch) return;
-          if (e.status === 503) {
-            log('sarvam stt unavailable, browser recogniser for the rest of the session');
-            dropToBrowserSTT();
-            setTranscript(t('say_again'), false, true);
-            listenBrowser(ep);
-            return;
-          }
+        const res = await transcribeWithRetry(blob, 'answer', ep);
+        if (ep !== S.epoch) return;
+        if (!res) {
           setTranscript(t('say_again'), false, true);
-          listenSarvam(ep);
+          if ((S.sttFails || 0) >= 3) {
+            // Sarvam is really down: use the browser for the rest of the session.
+            log('sarvam stt failed 3 times in a row, browser recogniser for the rest of the session');
+            dropToBrowserSTT();
+            listenBrowser(ep);
+          } else {
+            listenSarvam(ep); // try Sarvam again on the next answer
+          }
           return;
         }
-        if (ep !== S.epoch) return;
         if (!res.text) {
           setTranscript(t('say_again'), false, true);
           listenSarvam(ep);
@@ -918,7 +934,7 @@
         sil.pause();
         setTranscript(shown, !!interim);
         clearTimeout(settle);
-        settle = setTimeout(() => finish(shown), interim ? 2000 : 1100);
+        settle = setTimeout(() => finish(shown), interim ? 2300 : 1700);
       };
       r.onerror = (ev) => {
         if (ep !== S.epoch) return;
@@ -986,19 +1002,15 @@
           const blob = mine ? await mine.stop() : null;
           loop(); // keep listening for the next announcement right away
           if (!blob) return;
-          try {
-            const res = await transcribe(blob, 'soundbox');
-            if (stopped || ep !== S.epoch) return;
-            if (res.text) { setTranscript(res.text, false, false, res.en); postSoundbox(res.text, ep, res.en); }
-          } catch (e) {
-            if (stopped || ep !== S.epoch) return;
-            if (e.status === 503) {
-              stopped = true;
-              if (stopVad) stopVad();
-              if (rec) rec.abort();
-              dropToBrowserSTT();
-              soundboxBrowser(ep);
-            }
+          const res = await transcribeWithRetry(blob, 'soundbox', ep);
+          if (stopped || ep !== S.epoch) return;
+          if (res && res.text) { setTranscript(res.text, false, false, res.en); postSoundbox(res.text, ep, res.en); }
+          if (!res && (S.sttFails || 0) >= 3) {
+            stopped = true;
+            if (stopVad) stopVad();
+            if (rec) rec.abort();
+            dropToBrowserSTT();
+            soundboxBrowser(ep);
           }
         },
       });
@@ -1753,6 +1765,11 @@
     if (isDone && S.sid) {
       $('report-link').href = tn.report_url || '/report/' + S.sid;
       $('qr-img').src = '/qr/' + encodeURIComponent(S.sid) + '.svg';
+      // A QR that points at "localhost" can't open on a phone: say so instead of failing silently.
+      api('/api/qr/' + encodeURIComponent(S.sid), {}, 5000)
+        .then((r) => r.json())
+        .then((j) => { const cap = document.querySelector('.qr figcaption'); if (cap) cap.textContent = j.phone_reachable ? t('qr_caption') : t('qr_local'); })
+        .catch(() => {});
     }
     if (!fin.hidden && wasHidden) { fin.classList.remove('landing'); void fin.offsetWidth; fin.classList.add('landing'); }
   }

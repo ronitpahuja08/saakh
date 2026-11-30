@@ -440,6 +440,7 @@ def build_context(session: dict, base_url: str = "") -> dict:
         "demo": bool(s.get("demo")),
         "base": c.base,
         "page2": _page_two(c, analysis, loan),
+        "brief": _brief(c, analysis, loan),
         "date": _fmt_date(s.get("created_at")),
         "lang_name": _lang_name(c.lang),
         "lang_beta": c.lang in _BETA,
@@ -451,6 +452,104 @@ def build_context(session: dict, base_url: str = "") -> dict:
         "css": css,
         "corrections": sum(1 for sec in sections for r in sec["rows"] if r.get("corrected")),
     }
+
+
+# ---------------------------------------------------------------- officer's brief (top of page one)
+
+SLOT_LABEL = {"name": "Name", "shop_type_years": "Shop and years", "sales_good_day": "Sales on a good day",
+              "sales_slow_day": "Sales on a slow day", "cash_share": "Cash share", "rent": "Monthly rent",
+              "stock_monthly": "Stock bought a month", "household_monthly": "Household spending",
+              "other_emi": "Other EMIs", "loan_need": "Loan needed"}
+ORDER_IDS = list(SLOT_LABEL)
+
+# What to look at on the visit when a check needs review. Plain, practical, never accusing.
+VISIT_ASK = {
+    "upi_sales": "Watch a few sales at the counter and ask how a normal day splits between cash and UPI.",
+    "supplier": "Ask to see a recent wholesaler bill or delivery note to confirm monthly stock purchases.",
+    "margin": "Check the buying and selling price of a few common items on the shelf.",
+    "adds_up": "Ask who else in the household earns, and roughly how much a month.",
+}
+
+
+def _brief(c, analysis, loan) -> dict:
+    """One-glance summary for the loan officer: the numbers that matter, what needs attention,
+    what to ask on the visit, and what is consistent. Built only from figures already in the file."""
+    a = analysis or {}
+    cf = a.get("cashflow") if isinstance(a.get("cashflow"), dict) else {}
+    rbi = a.get("rbi") if isinstance(a.get("rbi"), dict) else {}
+    ln = loan if isinstance(loan, dict) else {}
+    need_sl = c.slot("loan_need") or {}
+
+    stats = []
+    need = need_sl.get("value")
+    if isinstance(need, (int, float)) and need:
+        purpose = (need_sl.get("extra_text") or "").strip()
+        stats.append({"label": "Loan requested", "value": inr(need), "sub": purpose[:60], "tone": ""})
+    if _num(ln.get("emi")):
+        stats.append({"label": "Instalment (illustrative)", "value": inr(ln.get("emi")) + " / month",
+                      "sub": "about " + inr(ln.get("per_day")) + " a day, " + str(ln.get("months", 12)) + " months",
+                      "tone": ""})
+    if cf.get("business_surplus") is not None:
+        v = _num(cf.get("business_surplus"))
+        stats.append({"label": "Business earns (est.)", "value": _signed_inr(v) + " / month",
+                      "sub": "sales minus stock and rent, stated figures",
+                      "tone": "review" if v is not None and v <= 0 else ""})
+    if cf.get("net_after_household") is not None:
+        v = _num(cf.get("net_after_household"))
+        stats.append({"label": "Left after household & EMIs", "value": _signed_inr(v) + " / month",
+                      "sub": "before the new instalment", "tone": "review" if v is not None and v < 0 else "ok"})
+
+    attention, visit, consistent = [], [], []
+    n_ok = n_scored = 0
+    for x in a.get("checks") or []:
+        if not isinstance(x, dict):
+            continue
+        ds = x.get("display_status") or x.get("status") or "info"
+        if ds == "info":
+            continue
+        n_scored += 1
+        title = x.get("title") or x.get("id") or "Check"
+        if ds in ("match", "explained_consistent"):
+            n_ok += 1
+            consistent.append(title + (" (after the owner's explanation)" if ds == "explained_consistent" else ""))
+        else:
+            attention.append(title + ": " + STATUS.get(ds, STATUS["mismatch"])[0].lower() + ".")
+            ask = VISIT_ASK.get(x.get("id") or "")
+            if ask and ask not in visit:
+                visit.append(ask)
+
+    if rbi:
+        if rbi.get("within_repayment_cap") is False:
+            attention.append("Instalments would exceed half of household income (" + inr(rbi.get("total_emi"))
+                             + " vs limit " + inr(rbi.get("repayment_cap")) + "). Consider a lower amount or longer term.")
+        elif rbi.get("within_repayment_cap") is True:
+            consistent.append("Instalments within half of household income (" + inr(rbi.get("total_emi"))
+                              + " of " + inr(rbi.get("repayment_cap")) + ")")
+        if rbi.get("within_income_limit") is False:
+            attention.append("Household income is above the 3 lakh microfinance limit (illustrative).")
+
+    for sid in ORDER_IDS:
+        sl = c.slot(sid) or {}
+        st = sl.get("status")
+        label = SLOT_LABEL[sid]
+        if st in ("not_captured", "skipped"):
+            attention.append(label + " was " + ("skipped." if st == "skipped" else "not captured."))
+            visit.append("Ask for " + label.lower() + " in person.")
+        elif sl.get("corrected"):
+            attention.append("The owner corrected " + label.lower() + " to "
+                             + (sl.get("display") or inr(sl.get("value"))) + " during the interview.")
+
+    st = a.get("statement") if isinstance(a.get("statement"), dict) else {}
+    sm = st.get("summary") if isinstance(st.get("summary"), dict) else {}
+    if sm.get("short"):
+        attention.append("The bank statement covers under 30 days.")
+    visit.append("Confirm the shop, the stock on the shelves and the owner's KYC documents.")
+
+    headline = (str(n_ok) + " of " + str(n_scored) + " checks consistent") if n_scored else "No statement checks run"
+    if attention:
+        headline += " · " + str(len(attention)) + " point" + ("s" if len(attention) != 1 else "") + " for the officer"
+    return {"stats": stats, "attention": attention, "visit": visit, "consistent": consistent,
+            "headline": headline, "all_clear": not attention and n_scored > 0}
 
 
 # ---------------------------------------------------------------- page two
