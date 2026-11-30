@@ -1,0 +1,150 @@
+<!doctype html>
+<html lang="en-IN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>Saakh</title>
+  <meta name="description" content="Apply for a small-business loan by talking. Saakh writes the file.">
+  <meta name="theme-color" content="#0E1730">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wdth,wght@12..96,75..100,300..800&family=Geist:wght@400;500;600&family=Geist+Mono:wght@400;500&family=Mukta:wght@400;500;600;700&family=Noto+Sans+Bengali:wght@400;600&family=Noto+Sans+Devanagari:wght@400;600&family=Noto+Sans+Gujarati:wght@400;600&family=Noto+Sans+Gurmukhi:wght@400;600&family=Noto+Sans+Kannada:wght@400;600&family=Noto+Sans+Malayalam:wght@400;600&family=Noto+Sans+Tamil:wght@400;600&family=Noto+Sans+Telugu:wght@400;600&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="/static/style.css">
+</head>
+<body data-view="start" data-phase="idle">
+  <div class="shell">
+    <!-- Voice stage: Saakh's sentence and the live voice trace -->
+    <section class="stage" aria-label="Conversation" data-i18n-aria="aria_conversation">
+      <header class="bar bar-stage">
+        <span class="wordmark"><span class="wm-latin">Saakh</span><span class="wm-deva" lang="hi">साख</span></span>
+      </header>
+
+      <div class="stage-body">
+        <!-- Start: what happens, language, one button -->
+        <div class="intro" id="intro">
+          <h1 class="intro-title" data-i18n="intro_title">Talk. Saakh writes your loan file.</h1>
+          <p class="intro-line" data-i18n="intro_line">Answer eight short questions out loud. Every figure is read back to you, and the lender hears your answers in your own voice.</p>
+          <fieldset class="langs">
+            <legend data-i18n="choose_language">Language</legend>
+            <div class="lang-grid" id="lang-grid" role="radiogroup"></div>
+          </fieldset>
+          <div class="start-row">
+            <button class="btn btn-accent btn-start" id="start-btn" type="button" data-i18n="start">Start</button>
+            <p class="start-note" id="start-note" data-i18n="mic_note">Saakh will ask to use your microphone.</p>
+          </div>
+        </div>
+
+        <!-- Session -->
+        <div class="session" id="session" hidden>
+          <div class="say-wrap" id="say-wrap">
+            <p class="say" id="say" aria-hidden="true"></p>
+            <p class="sr-only" id="say-live" aria-live="polite" aria-atomic="true"></p>
+          </div>
+        </div>
+
+        <div class="trace-wrap">
+          <canvas id="trace" class="trace" aria-hidden="true"></canvas>
+          <p class="phase" id="phase-label" aria-live="polite"><span class="phase-dot" aria-hidden="true"></span><span id="phase-text"></span></p>
+        </div>
+
+        <div class="session-lower" id="session-lower" hidden>
+          <div class="heard-zone" id="heard-zone">
+            <p class="owner-label" data-i18n="you_said">You said</p>
+            <p class="transcript" id="transcript" aria-live="polite"></p>
+            <p class="transcript-en" id="transcript-en" lang="en"></p>
+            <p class="heard" id="heard"><span class="heard-fig" id="heard-fig"></span><span class="heard-words" id="heard-words"></span></p>
+          </div>
+
+          <div class="soundbox" id="soundbox" hidden>
+            <div class="sb-head">
+              <h2 class="sb-title" id="sb-title"></h2>
+              <p class="sb-total" id="sb-total" aria-live="polite"></p>
+            </div>
+            <ol class="sb-list" id="sb-list"></ol>
+            <button class="btn btn-accent" id="sb-done" type="button" data-i18n="sb_done">Done</button>
+          </div>
+
+          <div class="finale" id="finale" hidden>
+            <div class="finale-done" id="finale-done" hidden>
+              <a class="btn btn-accent btn-big" id="report-link" href="#" target="_blank" rel="noopener" data-i18n="open_file">Open lender file</a>
+              <figure class="qr">
+                <img id="qr-img" alt="" width="132" height="132">
+                <figcaption data-i18n="qr_caption">Scan to open the file on a phone</figcaption>
+              </figure>
+            </div>
+            <p class="ended-line" id="finale-ended" hidden data-i18n="ended">The conversation has ended. Nothing more will be recorded.</p>
+            <div class="finale-actions">
+              <button class="btn btn-ghost" id="restart-btn" type="button" data-i18n="restart">Start again</button>
+              <button class="btn btn-ghost btn-danger" id="erase-btn-2" type="button" data-i18n="erase">Delete my data</button>
+            </div>
+          </div>
+        </div>
+
+        <div class="notice" id="notice" role="alert" hidden>
+          <p id="notice-text"></p>
+          <button class="btn btn-accent" id="notice-btn" type="button" data-i18n="retry">Try again</button>
+        </div>
+      </div>
+    </section>
+
+    <!-- The record it produces -->
+    <section class="desk" aria-labelledby="ledger-title">
+      <header class="bar bar-desk">
+        <div class="readouts" id="readouts" aria-label="Status"></div>
+      </header>
+
+      <div class="sheet">
+        <div class="sheet-progress" aria-hidden="true"><span id="progress-ink"></span></div>
+        <div class="sheet-head">
+          <div>
+            <h2 class="ledger-title" id="ledger-title" data-i18n="ledger_title">Your record</h2>
+            <p class="sheet-meta" id="sheet-meta" data-i18n="ledger_empty">Fills in as you speak</p>
+          </div>
+          <span class="col-head" data-i18n="amount">Amount</span>
+        </div>
+        <ol class="rows" id="rows"></ol>
+        <div class="sheet-foot">
+          <div class="foot-line" id="cc-line" hidden></div>
+          <div class="foot-line" id="loan-line" hidden></div>
+        </div>
+      </div>
+
+      <footer class="desk-foot">
+        <p class="fine" data-i18n="prototype">Prototype: simulated lender and payment data</p>
+        <button class="link-btn" id="erase-btn" type="button" data-i18n="erase">Delete my data</button>
+      </footer>
+    </section>
+  </div>
+
+  <div class="confirm" id="confirm" role="dialog" aria-modal="true" aria-labelledby="confirm-text" hidden>
+    <div class="confirm-card">
+      <p id="confirm-text" data-i18n="erase_q">Your voice clips and answers will be permanently deleted from this machine. Delete them?</p>
+      <div class="confirm-actions">
+        <button class="btn btn-red" id="confirm-yes" type="button" data-i18n="erase_yes">Yes, delete</button>
+        <button class="btn btn-quiet" id="confirm-no" type="button" data-i18n="erase_no">Keep it</button>
+      </div>
+    </div>
+  </div>
+
+  <button class="debug-toggle" id="debug-toggle" type="button" aria-expanded="false" aria-controls="debug" lang="en">debug</button>
+  <aside class="debug" id="debug" hidden lang="en" aria-label="Debug tools">
+    <form id="debug-form" autocomplete="off">
+      <label for="debug-text">Typed transcript</label>
+      <div class="debug-row">
+        <input id="debug-text" type="text" placeholder="five thousand">
+        <button type="submit">send</button>
+      </div>
+    </form>
+    <div class="debug-row">
+      <button type="button" id="debug-start">start (no mic)</button>
+      <button type="button" id="debug-silence">silence</button>
+      <button type="button" id="debug-samples">play sample soundbox</button>
+    </div>
+    <label class="debug-check"><input type="checkbox" id="debug-skip"> skip speech</label>
+    <label class="debug-check"><input type="checkbox" id="debug-statement"> next session: statement source</label>
+    <pre id="debug-json">no turn yet</pre>
+  </aside>
+
+  <script src="/static/app.js"></script>
+</body>
+</html>

@@ -1,20 +1,27 @@
-# 1. Build the web app
-FROM node:22-alpine AS web
-WORKDIR /web
-COPY web/package.json web/package-lock.json ./
-RUN npm ci --no-audit --no-fund
-COPY web/ ./
-RUN npm run build
+FROM python:3.12-slim
 
-# 2. Server that also serves the built web app
-FROM node:22-alpine
-ENV NODE_ENV=production
-WORKDIR /app/server
-COPY server/package.json server/package-lock.json ./
-RUN npm ci --omit=dev --no-audit --no-fund
-COPY server/ ./
-COPY --from=web /web/dist /app/web/dist
-ENV PORT=3000 DATA_DIR=/data WEB_DIST=/app/web/dist
-EXPOSE 3000
-HEALTHCHECK --interval=30s --timeout=3s CMD wget -qO- http://localhost:3000/api/health || exit 1
-CMD ["node", "src/index.js"]
+ENV PYTHONDONTWRITEBYTECODE=1 \
+    PYTHONUNBUFFERED=1 \
+    PIP_NO_CACHE_DIR=1 \
+    PORT=8000 \
+    DATA_DIR=/data
+
+WORKDIR /srv
+
+COPY requirements.txt pytest.ini ./
+RUN pip install -r requirements.txt
+
+COPY app/ app/
+COPY demo/ demo/
+COPY tests/ tests/
+COPY docs/ docs/
+
+# /data holds sessions and audio; world-writable so any --user works.
+RUN mkdir -p /data && chmod 777 /data
+
+EXPOSE 8000
+
+HEALTHCHECK --interval=30s --timeout=5s --start-period=10s --retries=3 \
+  CMD python -c "import os,urllib.request; urllib.request.urlopen('http://127.0.0.1:%s/api/status' % os.environ.get('PORT','8000'), timeout=3)" || exit 1
+
+CMD ["sh", "-c", "uvicorn app.main:app --host 0.0.0.0 --port ${PORT:-8000}"]

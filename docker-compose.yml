@@ -2,20 +2,26 @@ services:
   saakh:
     build: .
     ports:
-      - "${SAAKH_PORT:-3000}:3000" # change the left side if port 3000 is busy
+      - "8000:8000"
+    # Optional: works with no .env file at all.
+    env_file:
+      - path: .env
+        required: false
     environment:
-      # All optional. The app runs fully without them (Chrome speech, no AI).
-      WISPR_API_KEY: ${WISPR_API_KEY:-}
-      WISPR_API_URL: ${WISPR_API_URL:-https://platform-api.wisprflow.ai/api/v1/dash/api}
-      SARVAM_API_KEY: ${SARVAM_API_KEY:-}
-      SARVAM_STT_MODEL: ${SARVAM_STT_MODEL:-saaras:v4}
-      SARVAM_TTS_MODEL: ${SARVAM_TTS_MODEL:-bulbul:v3}
-      SARVAM_SPEAKER: ${SARVAM_SPEAKER:-priya}
-      GEMINI_API_KEY: ${GEMINI_API_KEY:-}
-      GEMINI_MODEL: ${GEMINI_MODEL:-gemini-2.5-flash}
+      CROSSCHECK_SOURCE: ${CROSSCHECK_SOURCE:-soundbox}
+      LOAN_ANNUAL_RATE: ${LOAN_ANNUAL_RATE:-0.24}
+      # The container always listens on 8000 so the port mapping above holds.
+      PORT: "8000"
+      DATA_DIR: /data
     volumes:
       - saakh-data:/data
     restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/api/status', timeout=3)"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 10s
 
 volumes:
   saakh-data:

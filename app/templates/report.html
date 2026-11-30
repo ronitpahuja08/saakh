@@ -1,0 +1,137 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Saakh interview file {{ sid }}</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wdth,wght@12..96,75..100,400..700&family=Geist:wght@400;500;600&family=Geist+Mono:wght@400;500&family=Mukta:wght@400;500;600&family=Noto+Sans+Bengali:wght@400;600&family=Noto+Sans+Devanagari:wght@400;600&family=Noto+Sans+Gujarati:wght@400;600&family=Noto+Sans+Gurmukhi:wght@400;600&family=Noto+Sans+Kannada:wght@400;600&family=Noto+Sans+Malayalam:wght@400;600&family=Noto+Sans+Tamil:wght@400;600&family=Noto+Sans+Telugu:wght@400;600&display=swap" rel="stylesheet">
+<style>
+{{ css|safe }}
+</style>
+</head>
+<body>
+<main class="sheet">
+  <header class="masthead">
+    <div class="topline">
+      <span class="wordmark"><span class="wm-latin">Saakh</span><span class="wm-deva" lang="hi">साख</span></span>
+      <span class="doc-kind">Lender file <span class="fig">{{ sid }}</span></span>
+    </div>
+    <div class="title-row">
+      <h1>Saakh interview file</h1>
+      <dl class="meta">
+        <div><dt>Recorded</dt><dd>{{ date }}</dd></div>
+        <div><dt>Interview language</dt><dd>{{ lang_name }}{% if lang_beta %} <span class="beta">beta</span>{% endif %}</dd></div>
+      </dl>
+    </div>
+    <p class="notice" role="note"><span class="notice-mark">Notice</span><span>Prototype: simulated lender and payment data</span></p>
+  </header>
+
+  <div class="ledger">
+    <div class="row row-heads" aria-hidden="true">
+      <span class="c-margin"></span>
+      <span class="c-label">Particulars</span>
+      <span class="c-words">Owner’s words, as spoken</span>
+      <span class="c-play"></span>
+      <span class="c-fig">Figure</span>
+    </div>
+
+    {% for sec in sections %}
+    {% set si = loop.index %}
+    <section class="sec{% if sec.text %} sec-text{% endif %}{% if sec.stamp %} sec-stamp{% endif %}" aria-labelledby="h-{{ si }}">
+      {% for r in sec.rows %}
+      <div class="row{% if r.note == 'summary' %} row-summary{% endif %}">
+        <span class="c-margin">{% if loop.first %}<h2 class="sec-head" id="h-{{ si }}">{{ sec.title }}</h2>{% endif %}</span>
+        <span class="c-label">{{ r.label }}{% if r.sub %} <span class="sub"{% if r.sub_lang %} lang="{{ r.sub_lang }}"{% endif %}>{{ r.sub }}</span>{% endif %}{% if r.corrected %} <span class="tag-corrected">corrected by owner</span>{% endif %}</span>
+        <span class="c-words{% if r.spoken %} spoken{% endif %}"><span class="w"{% if r.spoken and owner_lang %} lang="{{ owner_lang }}"{% endif %}>{{ r.words }}</span>{% if r.note and r.note != 'summary' %} <span class="note">{{ r.note }}</span>{% endif %}{% if r.words_en %}<span class="en">English: {{ r.words_en }}</span>{% endif %}</span>
+        <span class="c-play">
+          {% if r.clip %}
+          <button type="button" class="play" data-src="{{ r.clip }}" aria-label="Play the owner’s words: {{ r.label }}" aria-pressed="false"><span class="glyph" aria-hidden="true"></span></button>
+          {% elif r.expects_clip %}
+          <span class="no-rec">no recording</span>
+          {% endif %}
+        </span>
+        <span class="c-fig{% if r.fig_class %} is-{{ r.fig_class }}{% endif %}">{{ r.figure }}</span>
+      </div>
+      {% endfor %}
+      {% if sec.stamp %}
+      <div class="seal" role="img" aria-label="Consent given{% if sec.stamp.date %} on {{ sec.stamp.date }}{% endif %}">
+        <span class="seal-check" aria-hidden="true"></span>
+        <span class="seal-text">
+          <span class="seal-en">Consent given</span>
+          {% if sec.stamp.hi %}<span class="seal-hi" lang="hi">सहमति</span>{% endif %}
+          {% if sec.stamp.date %}<span class="seal-date">{{ sec.stamp.date }}</span>{% endif %}
+        </span>
+      </div>
+      {% endif %}
+    </section>
+    {% endfor %}
+
+    <section class="sec sec-checked">
+      {% for title, body in checked %}
+      <div class="row row-check">
+        <span class="c-margin">{% if loop.first %}<h2 class="sec-head">What was checked</h2>{% endif %}</span>
+        <span class="c-label">{{ title }}</span>
+        <span class="c-words c-span">{{ body }}</span>
+      </div>
+      {% endfor %}
+      <div class="row row-check row-floor">
+        <span class="c-margin"></span>
+        <span class="c-label">Keep in mind</span>
+        <span class="c-words c-span">{{ floor }}</span>
+      </div>
+    </section>
+  </div>
+
+  <footer class="foot">
+    <p>{{ footer }}</p>
+  </footer>
+</main>
+<audio id="clip-audio" preload="none"></audio>
+<script>
+(function () {
+  var audio = document.getElementById('clip-audio');
+  var cur = null;
+  function reset(b) {
+    if (!b) return;
+    b.classList.remove('is-playing');
+    b.setAttribute('aria-pressed', 'false');
+  }
+  function fail(b) {
+    if (!b) return;
+    var s = document.createElement('span');
+    s.className = 'no-rec';
+    s.textContent = 'no recording';
+    b.replaceWith(s);
+  }
+  function stop() {
+    audio.pause();
+    reset(cur);
+    cur = null;
+  }
+  document.addEventListener('click', function (e) {
+    var b = e.target.closest && e.target.closest('button.play');
+    if (!b) return;
+    if (cur === b) { stop(); return; }
+    stop();
+    cur = b;
+    b.classList.add('is-playing');
+    b.setAttribute('aria-pressed', 'true');
+    audio.src = b.getAttribute('data-src');
+    var p = audio.play();
+    if (p && p.catch) p.catch(function (err) {
+      if (cur !== b) return;
+      if (err && err.name === 'NotSupportedError') { cur = null; fail(b); }
+      else if (err && err.name !== 'AbortError') { stop(); }
+    });
+  });
+  audio.addEventListener('ended', stop);
+  audio.addEventListener('error', function () {
+    if (!cur) return;
+    var b = cur; cur = null; fail(b);
+  });
+})();
+</script>
+</body>
+</html>

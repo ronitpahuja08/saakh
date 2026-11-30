@@ -1,0 +1,319 @@
+"""Saakh server: routes only. The flow lives in flow.py."""
+import io
+import json
+import os
+import re
+import secrets
+import shutil
+import threading
+from pathlib import Path
+
+import segno
+from fastapi import Body, FastAPI, File, Form, Request, UploadFile
+from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, Response
+from fastapi.staticfiles import StaticFiles
+
+from app import flow, llm, loan, sarvam
+
+ROOT = Path(__file__).resolve().parent.parent
+STATIC = ROOT / "app" / "static"
+SOUNDBOX_DIR = ROOT / "demo" / "soundbox"
+AUDIO_EXT = {".m4a", ".mp3", ".wav", ".ogg", ".webm", ".aac", ".opus"}
+
+SID_RE = re.compile(r"^[0-9a-f]{8}$")
+KEY_RE = re.compile(r"^[a-z0-9_]{1,32}$")
+CLIP_KEYS = {"consent_start", "consent_send", "gap_1", "gap_2", *flow.ORDER, *(f"{k}_alt" for k in flow.ORDER)}
+MAX_CLIP_BYTES = 15 * 1024 * 1024
+
+
+def _resolve_data_dir() -> Path:
+    env = os.environ.get("DATA_DIR", "").strip()
+    if env:
+        p = Path(env)
+    elif os.path.isdir("/data") and os.access("/data", os.W_OK):
+        p = Path("/data")
+    else:
+        p = ROOT / "data"
+    p.mkdir(parents=True, exist_ok=True)
+    return p
+
+
+DATA_DIR = _resolve_data_dir()
+sarvam.CACHE_DIR = DATA_DIR
+SESSIONS: dict[str, dict] = {}
+LOCK = threading.RLock()
+
+app = FastAPI(title="Saakh")
+app.mount("/static", StaticFiles(directory=str(STATIC), check_dir=False), name="static")
+app.mount("/demo/soundbox", StaticFiles(directory=str(SOUNDBOX_DIR), check_dir=False), name="soundbox")
+
+
+# --------------------------------------------------------------------------- storage
+
+def source() -> str:
+    s = os.environ.get("CROSSCHECK_SOURCE", "soundbox").strip().lower()
+    return s if s in ("soundbox", "statement") else "soundbox"
+
+
+def _sdir(sid: str) -> Path:
+    if not SID_RE.match(sid or ""):
+        raise ValueError("bad sid")
+    return DATA_DIR / sid
+
+
+def _clip_path(sid: str, key: str) -> Path:
+    if not KEY_RE.match(key or "") or key not in CLIP_KEYS:
+        raise ValueError("bad key")
+    return _sdir(sid) / f"{key}.webm"
+
+
+def _settle_alt(s: dict):
+    """Audio recorded at a confirm step: promote it over the slot's clip if the owner
+    gave a corrected amount there, otherwise drop it. Safe to call in any order."""
+    alt = s.get("flow", {}).get("alt") or {}
+    for slot, what in list(alt.items()):
+        try:
+            src, dst = _clip_path(s["id"], f"{slot}_alt"), _clip_path(s["id"], slot)
+        except ValueError:
+            alt.pop(slot, None)
+            continue
+        if src.is_file():
+            if what == "promote":
+                os.replace(src, dst)
+            else:
+                src.unlink()
+            alt.pop(slot, None)
+
+
+def _refresh_clips(s: dict):
+    sid = s["id"]
+
+    def has(key):
+        try:
+            return _clip_path(sid, key).is_file()
+        except ValueError:
+            return False
+    for k, sl in s["slots"].items():
+        sl["has_clip"] = has(k)
+    for name, key in (("start", "consent_start"), ("send", "consent_send")):
+        if s["consent"].get(name):
+            s["consent"][name]["has_clip"] = has(key)
+    for g in s.get("gaps", []):
+        g["has_clip"] = has(g.get("key", ""))
+
+
+def save(s: dict):
+    try:
+        d = _sdir(s["id"])
+        d.mkdir(parents=True, exist_ok=True)
+        _refresh_clips(s)
+        tmp = d / "session.json.tmp"
+        tmp.write_text(json.dumps(s, ensure_ascii=False, indent=1, default=str), encoding="utf-8")
+        tmp.replace(d / "session.json")
+    except (OSError, ValueError):
+        pass
+
+
+def get_session(sid: str) -> dict | None:
+    if not SID_RE.match(sid or ""):
+        return None
+    with LOCK:
+        s = SESSIONS.get(sid)
+        if s is None:
+            try:
+                s = json.loads((_sdir(sid) / "session.json").read_text(encoding="utf-8"))
+                if "flow" not in s:
+                    return None
+                s.setdefault("lang", "hi-IN")  # sessions saved before languages existed were Hindi
+                SESSIONS[sid] = s
+            except (OSError, ValueError):
+                return None
+        return s
+
+
+def _err(status: int, error: str):
+    return JSONResponse({"error": error}, status_code=status)
+
+
+# --------------------------------------------------------------------------- pages
+
+@app.get("/", response_class=HTMLResponse)
+def index():
+    p = STATIC / "index.html"
+    if p.is_file():
+        return FileResponse(str(p), media_type="text/html")
+    return HTMLResponse("<!doctype html><meta charset=utf-8><title>Saakh</title><h1>साख</h1><p>Starting up.</p>")
+
+
+@app.get("/api/status")
+def status():
+    return {"llm": "set" if llm.is_set() else "not set",
+            "stt": "sarvam" if sarvam.enabled() else "browser",
+            "tts": "sarvam" if sarvam.enabled() else "browser",
+            "source": source(), "rate": loan.annual_rate(),
+            "languages": flow.languages(), "default_lang": flow.DEFAULT_LANG}
+
+
+# --------------------------------------------------------------------------- flow
+
+@app.post("/api/session")
+def create_session(body: dict | None = Body(default=None)):
+    body = body or {}
+    src = body.get("source") if body.get("source") in ("soundbox", "statement") else source()
+    with LOCK:
+        sid = secrets.token_hex(4)
+        while sid in SESSIONS or (DATA_DIR / sid).exists():
+            sid = secrets.token_hex(4)
+        s = flow.new_session(sid, src, flow.normalise_lang(body.get("lang")))
+        SESSIONS[sid] = s
+        t = flow.start_turn(s)
+        save(s)
+    return t
+
+
+@app.post("/api/answer")
+def answer(body: dict = Body(...)):
+    sid = str(body.get("session_id") or "")
+    s = get_session(sid)
+    if s is None:
+        return _err(404, "session_not_found")
+    transcript = body.get("transcript") or ""
+    if not isinstance(transcript, str):
+        transcript = str(transcript)
+    event = body.get("event") or "answer"
+    if event not in ("answer", "silence", "soundbox_done"):
+        event = "answer"
+    with LOCK:
+        en = body.get("transcript_en")
+        en = en[:2000] if isinstance(en, str) else None
+        t = flow.handle(s, transcript[:2000], event, en)
+        _settle_alt(s)
+        save(s)
+    return t
+
+
+@app.post("/api/soundbox")
+def soundbox(body: dict = Body(...)):
+    s = get_session(str(body.get("session_id") or ""))
+    if s is None:
+        return _err(404, "session_not_found")
+    with LOCK:
+        en = body.get("transcript_en")
+        r = flow.soundbox_segment(s, str(body.get("transcript") or "")[:2000],
+                                  en[:2000] if isinstance(en, str) else None)
+        save(s)
+    return r
+
+
+@app.get("/api/soundbox/samples")
+def soundbox_samples():
+    clips = []
+    if SOUNDBOX_DIR.is_dir():
+        clips = [f"/demo/soundbox/{p.name}" for p in sorted(SOUNDBOX_DIR.iterdir())
+                 if p.is_file() and p.suffix.lower() in AUDIO_EXT]
+    return {"clips": clips}
+
+
+# --------------------------------------------------------------------------- clips
+
+@app.post("/api/clip")
+def upload_clip(session_id: str = Form(...), key: str = Form(...), file: UploadFile = File(...)):
+    s = get_session(session_id)
+    if s is None:
+        return _err(404, "session_not_found")
+    try:
+        path = _clip_path(session_id, key)
+    except ValueError:
+        return _err(400, "bad_key")
+    data = file.file.read(MAX_CLIP_BYTES + 1)
+    if len(data) > MAX_CLIP_BYTES:
+        return _err(413, "too_large")
+    with LOCK:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_bytes(data)
+        _settle_alt(s)
+        save(s)
+    return {"ok": True}
+
+
+@app.get("/clip/{sid}/{key}.webm")
+def get_clip(sid: str, key: str):
+    try:
+        path = _clip_path(sid, key)
+    except ValueError:
+        return _err(404, "not_found")
+    if not path.is_file():
+        return _err(404, "not_found")
+    return FileResponse(str(path), media_type="audio/webm")
+
+
+@app.delete("/api/session/{sid}")
+def delete_session(sid: str):
+    if not SID_RE.match(sid or ""):
+        return _err(400, "bad_session")
+    with LOCK:
+        SESSIONS.pop(sid, None)
+        shutil.rmtree(_sdir(sid), ignore_errors=True)
+    return {"ok": True}
+
+
+# --------------------------------------------------------------------------- report and QR
+
+@app.get("/report/{sid}", response_class=HTMLResponse)
+def report(sid: str, request: Request):
+    s = get_session(sid)
+    if s is None:
+        return HTMLResponse("<!doctype html><meta charset=utf-8><p>Session not found.</p>", status_code=404)
+    with LOCK:
+        _refresh_clips(s)
+    base = str(request.base_url).rstrip("/")
+    try:
+        from app.report import render_report  # lazy: a broken report must not break startup
+        return HTMLResponse(render_report(s, base))
+    except Exception as e:  # keep the demo alive
+        return HTMLResponse(f"<!doctype html><meta charset=utf-8><title>Saakh</title>"
+                            f"<p>Report unavailable ({type(e).__name__}).</p>", status_code=500)
+
+
+@app.get("/qr/{sid}.svg")
+def qr(sid: str, request: Request):
+    if get_session(sid) is None:
+        return _err(404, "session_not_found")
+    url = str(request.base_url).rstrip("/") + f"/report/{sid}"
+    buf = io.BytesIO()
+    segno.make(url, error="m").save(buf, kind="svg", scale=6, border=2, dark="#16213A", light=None)
+    return Response(buf.getvalue(), media_type="image/svg+xml")
+
+
+# --------------------------------------------------------------------------- Sarvam voice proxy
+
+@app.post("/api/stt")
+def stt(file: UploadFile = File(...), session_id: str | None = Form(None), lang: str | None = Form(None),
+        purpose: str | None = Form(None)):
+    if not sarvam.enabled():
+        return _err(503, "stt_unavailable")
+    data = file.file.read(MAX_CLIP_BYTES + 1)
+    if not data or len(data) > MAX_CLIP_BYTES:
+        return _err(503, "stt_unavailable")
+    if not lang and session_id:
+        s = get_session(session_id)
+        lang = s.get("lang") if s else None
+    lang = lang if lang in sarvam.LANGS else flow.DEFAULT_LANG
+    r = sarvam.stt(data, file.filename or "clip.webm", file.content_type or "audio/webm", lang,
+                   "soundbox" if purpose == "soundbox" else "answer")
+    if r is None:
+        return _err(503, "stt_unavailable")
+    return r
+
+
+@app.post("/api/tts")
+def tts(body: dict = Body(...)):
+    text = str(body.get("text") or "")
+    if not sarvam.enabled() or not text.strip():
+        return _err(503, "tts_unavailable")
+    lang = body.get("lang") if body.get("lang") in sarvam.LANGS else flow.DEFAULT_LANG
+    r = sarvam.synthesize(text, DATA_DIR / "tts_cache", lang)
+    if r is None:
+        return _err(503, "tts_unavailable")
+    audio, media = r
+    return Response(audio, media_type=media, headers={"Cache-Control": "public, max-age=86400"})
