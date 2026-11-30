@@ -5,7 +5,7 @@ render_report(session, base_url="") -> str
 from __future__ import annotations
 
 import os
-from datetime import datetime
+from datetime import datetime, timedelta, timezone
 
 from jinja2 import Environment, FileSystemLoader, select_autoescape
 
@@ -18,8 +18,8 @@ FOOTER = ("Saakh records and structures the interview. It does not score the "
 FLOOR = "Payment data shows a floor on sales, not total sales."
 
 # Fallback labels; flow.SLOTS (if importable) overrides label_en.
-SLOT_ORDER = ["shop_type_years", "sales_good_day", "sales_slow_day", "cash_share",
-              "rent", "stock_monthly", "other_emi", "loan_need"]
+SLOT_ORDER = ["name", "shop_type_years", "sales_good_day", "sales_slow_day", "cash_share",
+              "rent", "stock_monthly", "household_monthly", "other_emi", "loan_need"]
 _FALLBACK_LABELS = {
     "shop_type_years": ("दुकान और साल", "Years running"),
     "sales_good_day": ("अच्छे दिन की बिक्री", "Good day sales"),
@@ -28,6 +28,8 @@ _FALLBACK_LABELS = {
     "rent": ("किराया", "Monthly rent"),
     "stock_monthly": ("महीने का माल", "Monthly stock purchase"),
     "other_emi": ("दूसरी किस्त", "Other EMIs"),
+    "name": ("नाम", "Name"),
+    "household_monthly": ("घर का खर्च", "Household spending"),
     "loan_need": ("लोन की ज़रूरत", "Loan amount asked"),
 }
 
@@ -44,6 +46,8 @@ def _labels() -> dict:
     # Report-specific wording where the generic label would be ambiguous here.
     labels["shop_type_years"] = "Years running"
     labels["cash_share"] = "Cash share, stated"
+    labels["name"] = "Name"
+    labels["household_monthly"] = "Household spending"
     return labels
 
 
@@ -111,8 +115,15 @@ def _parse_ts(ts):
         return None
 
 
+_IST = timezone(timedelta(hours=5, minutes=30))
+
+
+def _ist(d):
+    return d.astimezone(_IST) if d is not None and d.utcoffset() is not None else d
+
+
 def _fmt_date(ts) -> str:
-    d = _parse_ts(ts)
+    d = _ist(_parse_ts(ts))
     if not d:
         return str(ts or "")
     tz = ""
@@ -123,13 +134,18 @@ def _fmt_date(ts) -> str:
 
 
 def _fmt_time(ts) -> str:
-    d = _parse_ts(ts)
+    d = _ist(_parse_ts(ts))
     return d.strftime("%H:%M:%S") if d else (str(ts) if ts else "")
 
 
 def _fmt_stamp_date(ts) -> str:
-    d = _parse_ts(ts)
+    d = _ist(_parse_ts(ts))
     return f"{d.day} {d.strftime('%b %Y')}" if d else ""
+
+
+def _fmt_short(ts) -> str:
+    d = _ist(_parse_ts(ts))
+    return f"{d.day} {d.strftime('%b %Y')}, {d.strftime('%H:%M')}" if d else str(ts or "")
 
 
 class _Ctx:
@@ -155,7 +171,7 @@ def _missing_figure(slot: dict):
     st = slot.get("status")
     if st == "skipped":
         return "skipped", "muted"
-    if st in ("not_captured", None, "pending", "asking") or slot.get("value") is None:
+    if st in ("not_captured", None, "pending", "asking") or (slot.get("value") is None and not _name_of(slot)):
         return "not captured", "red"
     return None, ""
 
@@ -188,6 +204,16 @@ def _text_row(label, words="", figure="", fig_class="", spoken=True, clip=None,
             "corrected": False, "note": note}
 
 
+def _name_of(slot: dict) -> str:
+    v = slot.get("value")
+    if isinstance(v, str) and v.strip():
+        return v.strip()
+    for k in ("display", "extra_text"):
+        if isinstance(slot.get(k), str) and slot[k].strip():
+            return slot[k].strip()
+    return ""
+
+
 def _sentence(items) -> str:
     t = ", ".join(items)
     return (t[:1].upper() + t[1:] + ".") if t else ""
@@ -207,7 +233,12 @@ def build_context(session: dict, base_url: str = "") -> dict:
     years_fn = lambda sl: f"{sl.get('value')} yr" + ("" if sl.get("value") == 1 else "s")
     rent_fn = lambda sl: ("own premises" if ("own" in (sl.get("flags") or []))
                           else (sl.get("display") or inr(sl.get("value"))))
+    name_slot = c.slot("name")
+    name_row = _slot_row(c, "name", lambda sl: "")
+    if not _name_of(name_slot) and name_slot.get("status") in ("confirmed", "corrected"):
+        name_row["figure"], name_row["fig_class"] = "not stated", "muted"
     sections.append({"title": "Shop", "rows": [
+        name_row,
         _text_row("Type of shop", shop.get("extra_text") or "",
                   "" if shop.get("extra_text") else "not stated",
                   "" if shop.get("extra_text") else "muted"),
@@ -232,7 +263,7 @@ def build_context(session: dict, base_url: str = "") -> dict:
     # Payments seen
     if cc:
         src = cc.get("source")
-        src_label = {"soundbox": "Soundbox sample", "statement": "Bank statement, 30 days"}.get(src, str(src or "Payments"))
+        src_label = {"soundbox": "Payments heard today", "statement": "Bank statement, 30 days"}.get(src, str(src or "Payments"))
         pays = [p.get("amount") for p in (cc.get("payments") or []) if isinstance(p, dict)
                 and p.get("amount") is not None]
         count = cc.get("count") if cc.get("count") is not None else len(pays)
@@ -281,6 +312,15 @@ def build_context(session: dict, base_url: str = "") -> dict:
         drows.append(ans)
         if g.get("summary_en"):
             drows.append(_text_row("Summary", g["summary_en"], spoken=False, note="summary"))
+    analysis = s.get("analysis") if isinstance(s.get("analysis"), dict) else None
+    a_checks = [x for x in ((analysis or {}).get("checks") or []) if isinstance(x, dict)]
+    if a_checks:
+        asked = sum(1 for x in a_checks if isinstance(x.get("followup"), dict))
+        drows = [_text_row("On page 2",
+                           (f"{asked} question{'' if asked == 1 else 's'} Saakh asked about how the money moves, "
+                            "with the owner's explanations and recordings, are on page 2."
+                            if asked else "The statement checks are on page 2; no question was needed."),
+                           spoken=False)]
     if not drows:
         msg = ("Stated sales and payments seen were within 15 points; no question asked."
                if cc else "No cross-check, so no difference to explain.")
@@ -292,6 +332,7 @@ def build_context(session: dict, base_url: str = "") -> dict:
                          else (sl.get("display") or inr(sl.get("value"))) + "/mo")
     sections.append({"title": "Costs and debt", "rows": [
         _slot_row(c, "stock_monthly"),
+        _slot_row(c, "household_monthly", lambda sl: (sl.get("display") or inr(sl.get("value"))) + "/mo"),
         _slot_row(c, "other_emi", emi_fn),
     ]})
 
@@ -348,6 +389,7 @@ def build_context(session: dict, base_url: str = "") -> dict:
     # What was checked
     compared, stated, missing = [], [], []
     names = {
+        "name": "name", "household_monthly": "household spending",
         "shop_type_years": "shop type and years", "sales_good_day": "good day sales",
         "sales_slow_day": "slow day sales", "cash_share": "cash share", "rent": "rent",
         "stock_monthly": "monthly stock", "other_emi": "other EMIs", "loan_need": "loan amount and purpose",
@@ -357,15 +399,23 @@ def build_context(session: dict, base_url: str = "") -> dict:
         cmp_ids |= {"sales_good_day", "sales_slow_day", "cash_share"}
     if cc and cc.get("supplier_debits") is not None:
         cmp_ids.add("stock_monthly")
+    check_map = {"upi_sales": {"sales_good_day", "sales_slow_day", "cash_share"},
+                 "supplier": {"stock_monthly"}, "cash_deposits": {"cash_share"}}
+    for x in a_checks:
+        cmp_ids |= check_map.get(x.get("id"), set())
     for sid in SLOT_ORDER:
         sl = c.slot(sid)
-        if sl.get("value") is None and sl.get("status") not in ("confirmed", "corrected"):
+        if sid not in c.slots and sid in ("name", "household_monthly"):
+            continue  # older sessions had eight slots
+        if sl.get("value") is None and not _name_of(sl) and sl.get("status") not in ("confirmed", "corrected"):
             missing.append(names[sid])
         elif sid in cmp_ids:
             compared.append(names[sid])
         else:
             stated.append(names[sid])
     src_word = {"soundbox": "the soundbox sample", "statement": "the bank statement"}.get((cc or {}).get("source"), "payment data")
+    if a_checks:
+        src_word = "the statement" + (" and payments heard" if cc and cc.get("source") == "soundbox" else "")
     checked = []
     if compared:
         checked.append(("Compared with " + src_word, _sentence(compared)))
@@ -381,8 +431,15 @@ def build_context(session: dict, base_url: str = "") -> dict:
     except OSError:
         css = ""
 
+    shop_label = ((analysis or {}).get("business") or {}).get("label") or shop.get("extra_text") or ""
     return {
         "sid": c.sid,
+        "name": _name_of(name_slot),
+        "shop_line": ", ".join(x for x in [shop_label,
+                               (years_fn(shop) + " running") if isinstance(shop.get("value"), (int, float)) else ""] if x),
+        "demo": bool(s.get("demo")),
+        "base": c.base,
+        "page2": _page_two(c, analysis, loan),
         "date": _fmt_date(s.get("created_at")),
         "lang_name": _lang_name(c.lang),
         "lang_beta": c.lang in _BETA,
@@ -394,6 +451,235 @@ def build_context(session: dict, base_url: str = "") -> dict:
         "css": css,
         "corrections": sum(1 for sec in sections for r in sec["rows"] if r.get("corrected")),
     }
+
+
+# ---------------------------------------------------------------- page two
+
+STATUS = {
+    # display_status -> (chip text, tone). Wording describes the evidence, never the person.
+    "match": ("Matches", "ok"),
+    "explained_consistent": ("Explained, now consistent", "ok"),
+    "explained": ("Explained, officer to review", "review"),
+    "unexplained": ("Not explained, officer to review", "review"),
+    "not_asked": ("Not asked, officer to review", "quiet"),
+    "info": ("Evidence", "info"),
+    "mismatch": ("Officer to review", "review"),
+}
+
+DECISIONS = [
+    ("approve", "Approve"),
+    ("approve_lower", "Approve a lower amount"),
+    ("visit", "Field visit needed"),
+    ("more_info", "More information needed"),
+    ("decline", "Decline"),
+]
+DECISION_RECORDED = {
+    "approve": "Approved by officer",
+    "approve_lower": "Approved for a lower amount",
+    "visit": "Field visit needed",
+    "more_info": "More information needed",
+    "decline": "Declined by officer",
+}
+DECISION_TONE = {"approve": "ok", "approve_lower": "ok", "visit": "review", "more_info": "review",
+                 "decline": "quiet"}
+
+
+def _num(v):
+    try:
+        return float(v)
+    except (TypeError, ValueError):
+        return None
+
+
+def _signed_inr(v) -> str:
+    n = _num(v)
+    if n is None:
+        return ""
+    return ("−" if n < 0 else "") + inr(abs(n))
+
+
+def _review_view(r) -> dict | None:
+    if not isinstance(r, dict) or not r.get("decision"):
+        return None
+    d = r.get("decision")
+    return {
+        "decision": d,
+        "label": r.get("label") or DECISION_RECORDED.get(d, str(d)),
+        "tone": DECISION_TONE.get(d, "quiet"),
+        "amount": inr(r["amount"]) if _num(r.get("amount")) else "",
+        "officer": r.get("officer") or "",
+        "notes": r.get("notes") or "",
+        "at": _fmt_short(r.get("at")) if r.get("at") else "",
+    }
+
+
+def _page_two(c: "_Ctx", analysis, loan) -> dict:
+    s = c.s
+    a = analysis or {}
+    gap_by_key = {g.get("key"): g for g in (s.get("gaps") or []) if isinstance(g, dict)}
+    checks = []
+    for x in a.get("checks") or []:
+        if not isinstance(x, dict):
+            continue
+        ds = x.get("display_status") or x.get("status") or "info"
+        text, tone = STATUS.get(ds, STATUS["mismatch"] if ds else STATUS["info"])
+        item = {"title": x.get("title") or x.get("id") or "Check", "chip": text, "tone": tone,
+                "formula": x.get("formula") or "", "asked": None}
+        f = x.get("followup") if isinstance(x.get("followup"), dict) else None
+        if f or (ds == "not_asked" and x.get("question")):
+            f = f or {}
+            said = f.get("transcript") or ""
+            en = (f.get("transcript_en") or "").strip()
+            upd = f.get("update") if isinstance(f.get("update"), dict) else None
+            item["asked"] = {
+                "question": x.get("question") or f.get("question") or "",
+                "said": said,
+                "en": en if en and en.casefold() != said.strip().casefold() else "",
+                "clip": c.clip(f.get("key") or "", bool(f.get("has_clip") and f.get("key"))),
+                "summary": (f.get("summary_en") or (gap_by_key.get(f.get("key")) or {}).get("summary_en") or ""),
+                "expects_clip": bool(f),
+                "not_asked": ds == "not_asked" and not f,
+                "update_note": (f"Cash share updated from {upd.get('from')}% to {upd.get('to')}% "
+                           "from this answer.") if upd and upd.get("from") is not None else "",
+            }
+        checks.append(item)
+
+    cf = a.get("cashflow") if isinstance(a.get("cashflow"), dict) else {}
+    cash_lines = []
+    for ln in cf.get("lines") or []:
+        if isinstance(ln, dict):
+            v = _num(ln.get("value"))
+            cash_lines.append({"label": ln.get("label") or "", "how": ln.get("how") or "",
+                               "value": _signed_inr(v), "neg": v is not None and v < 0,
+                               "total": bool(ln.get("total"))})
+    if cash_lines and not any(l["total"] for l in cash_lines) and cf.get("net_after_household") is not None:
+        v = _num(cf.get("net_after_household"))
+        cash_lines.append({"label": "Left each month", "how": "after household and EMIs",
+                           "value": _signed_inr(v), "neg": v is not None and v < 0, "total": True})
+
+    rbi = a.get("rbi") if isinstance(a.get("rbi"), dict) else None
+    rbi_view = None
+    if rbi:
+        def yes(k):
+            v = rbi.get(k)
+            return None if v is None else bool(v)
+        rbi_view = {
+            "income_m": inr(rbi.get("household_income_monthly")),
+            "income_y": inr(rbi.get("household_income_annual")),
+            "within_income": yes("within_income_limit"),
+            "cap": inr(rbi.get("repayment_cap")),
+            "existing": inr(rbi.get("existing_emi") or 0),
+            "proposed": inr(rbi.get("proposed_emi") or 0),
+            "total": inr(rbi.get("total_emi")),
+            "within_cap": yes("within_repayment_cap"),
+            "note": rbi.get("note") or "",
+        }
+
+    st = a.get("statement") if isinstance(a.get("statement"), dict) else None
+    st_view = None
+    if st:
+        sm = st.get("summary") if isinstance(st.get("summary"), dict) else {}
+        sups = [t for t in (sm.get("top_suppliers") or []) if isinstance(t, dict) and t.get("name")]
+        days = sm.get("days")
+        months = sm.get("months")
+        cover = ""
+        if days is not None:
+            cover = f"{days} days"
+        rows = []
+        def add(label, value, how=""):
+            if value is not None and value != "":
+                rows.append({"label": label, "value": value, "how": how})
+        n_upi = sm.get("customer_upi_count")
+        add("Customer UPI, per day", inr(sm.get("upi_daily_avg")) if sm.get("upi_daily_avg") is not None else None,
+            f"{n_upi} customer payments in the period" if n_upi is not None else "")
+        add("Paid to suppliers, month", inr(sm.get("supplier_monthly")) if sm.get("supplier_monthly") is not None else None,
+            ", ".join(f"{t['name']} {inr(t.get('monthly'))}" for t in sups[:3]))
+        add("Cash deposited, month", inr(sm.get("cash_deposits_monthly")) if sm.get("cash_deposits_monthly") is not None else None)
+        add("Rent seen, month", inr(sm.get("rent_monthly")) if sm.get("rent_monthly") else None)
+        add("EMIs seen, month", inr(sm.get("emi_monthly")) if sm.get("emi_monthly") else None)
+        months_txt = ""
+        if _num(months) and _num(months) >= 1:
+            m = int(round(_num(months)))
+            months_txt = f", about {m} month{'' if m == 1 else 's'}"
+        n_upi = sm.get("customer_upi_count")
+        if n_upi is not None:
+            months_txt += f", {n_upi} customer UPI payments"
+        st_view = {
+            "source": ("Uploaded by the owner" if st.get("source") == "uploaded" else "Sample statement (demo data)") + months_txt,
+            "cover": cover,
+            "short": bool(sm.get("short")) or (_num(days) is not None and _num(days) < 30),
+            "rows": [],  # the figures already appear in the checks and cash flow
+        }
+
+    hist = [v for v in (_review_view(r) for r in reversed(s.get("review_history") or [])) if v]
+    need = (c.slot("loan_need") or {}).get("value")
+    review = s.get("review") if isinstance(s.get("review"), dict) else {}
+    # Rough height estimate so the printed page two can scale down to stay on one sheet.
+    rv = _review_view(review)
+    score = 2 * len(checks) + len(cash_lines) * 0.8 + (3 if rbi_view else 0) + (2 if st_view else 0)
+    for k in checks:
+        q = k.get("asked") or {}
+        if q:
+            score += 3 + (1 if q.get("en") else 0) + (1 if q.get("summary") else 0)
+    if rv:
+        score += 3 + len(rv["notes"]) / 120 + min(2, len(hist))
+    if st_view and st_view["short"]:
+        score += 1
+    density = "" if score <= 36 else ("dense" if score <= 44 else "denser")
+    return {
+        "density": density, "score": round(score, 1),
+        "has_analysis": bool(analysis),
+        "business": (a.get("business") or {}).get("label") if isinstance(a.get("business"), dict) else "",
+        "checks": checks,
+        "cash": cash_lines,
+        "rbi": rbi_view,
+        "statement": st_view,
+        "review": _review_view(review),
+        "review_raw": {"officer": review.get("officer") or "", "decision": review.get("decision") or "",
+                       "amount": review.get("amount") or (need if isinstance(need, (int, float)) else ""),
+                       "notes": review.get("notes") or ""},
+        "history": hist,
+        "decisions": DECISIONS,
+        "post_url": f"{c.base}/api/review/{c.sid}",
+    }
+
+
+# ---------------------------------------------------------------- applications list
+
+def _loan_amount(v):
+    if isinstance(v, dict):
+        v = v.get("principal") or v.get("amount") or v.get("value")
+    return inr(v) if _num(v) else ""
+
+
+def build_lender_context(apps) -> dict:
+    rows = []
+    for a in apps or []:
+        if not isinstance(a, dict) or not a.get("id"):
+            continue
+        rv = _review_view(a.get("review"))
+        rows.append({
+            "id": str(a["id"]),
+            "name": a.get("name") or "Name not recorded",
+            "shop": a.get("shop") or "",
+            "loan": _loan_amount(a.get("loan")),
+            "date": _fmt_short(a.get("created_at")) if a.get("created_at") else "",
+            "lang": _lang_name(str(a.get("lang") or "en-IN")),
+            "demo": bool(a.get("demo")),
+            "status": rv["label"] if rv else "Awaiting officer",
+            "tone": rv["tone"] if rv else "waiting",
+        })
+    try:
+        css = open(CSS_PATH, encoding="utf-8").read()
+    except OSError:
+        css = ""
+    waiting = sum(1 for r in rows if r["tone"] == "waiting")
+    return {"apps": rows, "css": css, "waiting": waiting, "footer": FOOTER}
+
+
+def render_lender(apps: list) -> str:
+    return _env.get_template("lender.html").render(**build_lender_context(apps))
+
 
 
 _env = Environment(loader=FileSystemLoader(TEMPLATES),
@@ -414,7 +700,11 @@ def _en_slot(value, display, words, raw, extra="", flags=None, status="confirmed
 
 SAMPLE_SESSION = {
     "id": "k7m2q9xa", "lang": "en-IN", "created_at": "2026-11-30T15:04:05+05:30", "state": "DONE",
+    "demo": False,
     "slots": {
+        "name": _en_slot("Sunita Devi", "Sunita Devi", "Sunita Devi", "My name is Sunita Devi"),
+        "household_monthly": _en_slot(15000, "₹15,000", "fifteen thousand",
+                                      "The house runs on about fifteen thousand a month"),
         "shop_type_years": _en_slot(10, "10", "ten", "It's a kirana store, running for ten years now",
                                     extra="kirana store"),
         "sales_good_day": _en_slot(8000, "₹8,000", "eight thousand", "On a good day about eight thousand"),
@@ -444,7 +734,59 @@ SAMPLE_SESSION = {
               "transcript": "Most of my regulars buy on credit and settle at month end, and the bigger customers pay straight into my bank account",
               "transcript_en": "Most of my regulars buy on credit and settle at month end, and the bigger customers pay straight into my bank account",
               "summary_en": "Regular customers settle credit at month end; larger buyers pay by bank transfer, which the soundbox does not announce.",
-              "has_clip": True}],
+              "has_clip": True, "check_id": "upi_sales"},
+             {"key": "gap_2", "kind": "margin", "check_id": "margin",
+              "question": "You buy about 1,80,000 of stock a month and sell about 1,95,000. How much is left over after paying for the stock?",
+              "transcript": "Some of the stock is for the wholesale side, I sell rice and oil in bulk to two small hotels",
+              "transcript_en": None, "summary_en": None, "has_clip": True}],
+    "analysis": {
+        "business": {"key": "kirana", "label": "Kirana / general store"},
+        "statement": {"source": "sample", "summary": {
+            "days": 92, "months": 3, "upi_daily_avg": 1180, "customer_upi_count": 1420,
+            "supplier_monthly": 162000,
+            "top_suppliers": [{"name": "Gupta Traders", "monthly": 98000}, {"name": "Sharma Wholesale", "monthly": 64000}],
+            "cash_deposits_monthly": 85000, "rent_monthly": 12000, "emi_monthly": 0, "short": False}},
+        "checks": [
+            {"id": "upi_sales", "kind": "statement", "title": "Stated sales vs UPI money coming in",
+             "status": "mismatch", "display_status": "explained", "numbers": {},
+             "formula": "Expected UPI per day = stated daily sales ₹6,500 × (100% − 60% cash) = ₹2,600. Statement shows ₹1,180 per day on average.",
+             "question": "You said about 6,500 in sales a day, and 60 of every 100 rupees in cash. The statement shows about 1,180 a day by UPI. How does the rest of the money come in?",
+             "followup": {"key": "gap_1", "transcript": "Most of my regulars buy on credit and settle at month end, and the bigger customers pay straight into my bank account",
+                          "transcript_en": None, "has_clip": True}},
+            {"id": "supplier", "kind": "statement", "title": "Stated stock purchases vs payments to suppliers",
+             "status": "match", "display_status": "match", "numbers": {},
+             "formula": "Stated stock bought per month ₹1,80,000. Payments to suppliers in the statement average ₹1,62,000 per month (Gupta Traders, Sharma Wholesale)."},
+            {"id": "cash_deposits", "kind": "evidence", "title": "Cash deposited into the bank",
+             "status": "info", "display_status": "info", "numbers": {},
+             "formula": "Cash deposits average ₹85,000 per month. Stated cash sales are about ₹1,17,000 per month (60% of ₹1,95,000)."},
+            {"id": "margin", "kind": "story", "title": "Sales vs stock: margin compared with typical kirana / general store (illustrative)",
+             "status": "mismatch", "display_status": "explained", "numbers": {},
+             "formula": "Implied margin = 1 − stock ₹1,80,000 ÷ monthly sales ₹1,95,000 = 8%. Illustrative range for kirana / general store: 10–20% (to be set with the lender).",
+             "question": "You buy about 1,80,000 of stock a month and sell about 1,95,000. How much is left over after paying for the stock?",
+             "followup": {"key": "gap_2", "transcript": "Some of the stock is for the wholesale side, I sell rice and oil in bulk to two small hotels",
+                          "transcript_en": None, "has_clip": True}},
+            {"id": "adds_up", "kind": "story", "title": "Household expenses and loan repayments vs business earnings",
+             "status": "mismatch", "display_status": "not_asked", "numbers": {},
+             "formula": "Business earnings = sales ₹1,95,000 − stock ₹1,80,000 − rent ₹12,000 = ₹3,000 per month. Household expenses ₹15,000 + existing EMIs ₹0 = ₹15,000.",
+             "question": "Your household spends about 15,000 a month. Where does that money come from?"},
+        ],
+        "cashflow": {"lines": [
+            {"label": "Sales", "value": 195000, "how": "Stated ₹6,500 per day × 30 days", "source": "stated", "total": False},
+            {"label": "Stock purchases", "value": -180000, "how": "Stated; statement shows ₹1,62,000 to suppliers", "source": "stated + statement", "total": False},
+            {"label": "Shop rent", "value": -12000, "how": "Stated; statement shows ₹12,000", "source": "stated", "total": False},
+            {"label": "Business earnings", "value": 3000, "how": "Sales − stock − rent", "source": "calculated", "total": True},
+            {"label": "Household expenses", "value": -15000, "how": "Stated", "source": "stated", "total": False},
+            {"label": "Existing EMIs", "value": 0, "how": "Stated", "source": "stated", "total": False},
+            {"label": "Left each month", "value": -12000, "how": "Business earnings − household − EMIs", "source": "calculated", "total": True}],
+            "net_after_household": -12000},
+        "rbi": {"household_income_monthly": 3000, "household_income_annual": 36000, "within_income_limit": True,
+                "repayment_cap": 1500, "existing_emi": 0, "proposed_emi": 4728, "total_emi": 4728,
+                "within_repayment_cap": False,
+                "note": "Household income taken as business earnings (no other income recorded). Proposed EMI is illustrative: ₹50,000 at 24% a year over 12 months. Check against current RBI rules and the lender's policy."},
+        "assumptions": {},
+    },
+    "review": None,
+    "review_history": [],
     "loan": {"principal": 50000, "months": 12, "annual_rate": 0.24, "emi": 4728,
              "total": 56736, "per_day": 155, "spoken_total": 56700, "spoken_per_day": 155},
     "status": {"llm": "set", "source": "soundbox"},
@@ -453,6 +795,11 @@ SAMPLE_SESSION = {
 SAMPLE_SESSION_HI = {
     "id": "h3n8w4ka", "lang": "hi-IN", "created_at": "2026-11-30T15:04:05+05:30", "state": "DONE",
     "slots": {
+        "name": {"value": "सुनीता देवी", "display": "सुनीता देवी", "words_hi": "", "raw_text": "मेरा नाम सुनीता देवी है",
+                 "flags": [], "extra_text": "", "status": "confirmed", "corrected": False, "has_clip": True},
+        "household_monthly": {"value": 15000, "display": "₹15,000", "words_hi": "पंद्रह हज़ार",
+                              "raw_text": "घर का खर्च पंद्रह हज़ार महीना", "flags": [], "extra_text": "",
+                              "status": "confirmed", "corrected": False, "has_clip": True},
         "shop_type_years": {"value": 10, "display": "10", "words_hi": "दस",
                             "raw_text": "किराने की दुकान है, दस साल से चल रही है", "flags": [],
                             "extra_text": "किराने की दुकान", "status": "confirmed", "corrected": False, "has_clip": True},

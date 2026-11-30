@@ -17,13 +17,14 @@
     <section class="stage" aria-label="Conversation" data-i18n-aria="aria_conversation">
       <header class="bar bar-stage">
         <span class="wordmark"><span class="wm-latin">Saakh</span><span class="wm-deva" lang="hi">साख</span></span>
+        <a class="bar-link" id="lender-link" href="/lender" target="_blank" rel="noopener" data-i18n="lender_view">Lender view</a>
       </header>
 
       <div class="stage-body">
         <!-- Start: what happens, language, one button -->
         <div class="intro" id="intro">
           <h1 class="intro-title" data-i18n="intro_title">Talk. Saakh writes your loan file.</h1>
-          <p class="intro-line" data-i18n="intro_line">Answer eight short questions out loud. Every figure is read back to you, and the lender hears your answers in your own voice.</p>
+          <p class="intro-line" data-i18n="intro_line">Answer a few short questions out loud. Every figure is read back to you, and the lender hears your answers in your own voice.</p>
           <fieldset class="langs">
             <legend data-i18n="choose_language">Language</legend>
             <div class="lang-grid" id="lang-grid" role="radiogroup"></div>
@@ -31,6 +32,12 @@
           <div class="start-row">
             <button class="btn btn-accent btn-start" id="start-btn" type="button" data-i18n="start">Start</button>
             <p class="start-note" id="start-note" data-i18n="mic_note">Saakh will ask to use your microphone.</p>
+            <button class="btn btn-ghost" id="nomic-btn" type="button" hidden data-i18n="continue_typing">Continue without the microphone</button>
+          </div>
+          <div class="stmt">
+            <input type="file" id="stmt-file" accept=".csv,text/csv" hidden>
+            <button class="link-btn link-night" id="stmt-btn" type="button" data-i18n="stmt_use">Use your own bank statement (CSV)</button>
+            <span class="stmt-chosen" id="stmt-chosen" hidden><span id="stmt-name"></span><button class="link-btn link-night" id="stmt-clear" type="button" data-i18n="stmt_clear">Remove</button></span>
           </div>
         </div>
 
@@ -45,6 +52,7 @@
         <div class="trace-wrap">
           <canvas id="trace" class="trace" aria-hidden="true"></canvas>
           <p class="phase" id="phase-label" aria-live="polite"><span class="phase-dot" aria-hidden="true"></span><span id="phase-text"></span></p>
+          <p class="stage-note" id="stage-note" role="status" hidden></p>
         </div>
 
         <div class="session-lower" id="session-lower" hidden>
@@ -53,6 +61,19 @@
             <p class="transcript" id="transcript" aria-live="polite"></p>
             <p class="transcript-en" id="transcript-en" lang="en"></p>
             <p class="heard" id="heard"><span class="heard-fig" id="heard-fig"></span><span class="heard-words" id="heard-words"></span></p>
+          </div>
+
+          <div class="fallback" id="fallback" hidden>
+            <div class="yesno" id="yesno" hidden>
+              <button class="btn btn-choice" id="yes-btn" type="button" data-i18n="yes">Yes</button>
+              <button class="btn btn-choice" id="no-btn" type="button" data-i18n="no">No</button>
+            </div>
+            <button class="link-btn link-night" id="type-btn" type="button" hidden data-i18n="type_instead">Type instead</button>
+            <form class="type-form" id="type-form" hidden autocomplete="off">
+              <label class="sr-only" for="type-input" data-i18n="type_label">Your answer</label>
+              <input id="type-input" type="text" enterkeyhint="send">
+              <button class="btn btn-accent" type="submit" data-i18n="send">Send</button>
+            </form>
           </div>
 
           <div class="soundbox" id="soundbox" hidden>
@@ -74,6 +95,7 @@
             </div>
             <p class="ended-line" id="finale-ended" hidden data-i18n="ended">The conversation has ended. Nothing more will be recorded.</p>
             <div class="finale-actions">
+              <a class="btn btn-ghost" id="apps-link" href="/lender" target="_blank" rel="noopener" data-i18n="all_apps">All applications</a>
               <button class="btn btn-ghost" id="restart-btn" type="button" data-i18n="restart">Start again</button>
               <button class="btn btn-ghost btn-danger" id="erase-btn-2" type="button" data-i18n="erase">Delete my data</button>
             </div>
@@ -105,6 +127,7 @@
         <ol class="rows" id="rows"></ol>
         <div class="sheet-foot">
           <div class="foot-line" id="cc-line" hidden></div>
+          <div class="foot-line" id="st-line" hidden></div>
           <div class="foot-line" id="loan-line" hidden></div>
         </div>
       </div>
@@ -141,7 +164,14 @@
       <button type="button" id="debug-samples">play sample soundbox</button>
     </div>
     <label class="debug-check"><input type="checkbox" id="debug-skip"> skip speech</label>
-    <label class="debug-check"><input type="checkbox" id="debug-statement"> next session: statement source</label>
+    <label class="debug-check">next session source
+      <select id="debug-source">
+        <option value="">server default</option>
+        <option value="both">both</option>
+        <option value="soundbox">soundbox</option>
+        <option value="statement">statement</option>
+      </select>
+    </label>
     <pre id="debug-json">no turn yet</pre>
   </aside>
 

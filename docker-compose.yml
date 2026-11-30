@@ -8,7 +8,7 @@ services:
       - path: .env
         required: false
     environment:
-      CROSSCHECK_SOURCE: ${CROSSCHECK_SOURCE:-soundbox}
+      CROSSCHECK_SOURCE: ${CROSSCHECK_SOURCE:-both}
       LOAN_ANNUAL_RATE: ${LOAN_ANNUAL_RATE:-0.24}
       # The container always listens on 8000 so the port mapping above holds.
       PORT: "8000"

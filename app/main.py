@@ -13,7 +13,7 @@ from fastapi import Body, FastAPI, File, Form, Request, UploadFile
 from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, Response
 from fastapi.staticfiles import StaticFiles
 
-from app import flow, llm, loan, sarvam
+from app import flow, llm, loan, review, sarvam, seed, statement
 
 ROOT = Path(__file__).resolve().parent.parent
 STATIC = ROOT / "app" / "static"
@@ -51,8 +51,8 @@ app.mount("/demo/soundbox", StaticFiles(directory=str(SOUNDBOX_DIR), check_dir=F
 # --------------------------------------------------------------------------- storage
 
 def source() -> str:
-    s = os.environ.get("CROSSCHECK_SOURCE", "soundbox").strip().lower()
-    return s if s in ("soundbox", "statement") else "soundbox"
+    s = os.environ.get("CROSSCHECK_SOURCE", "both").strip().lower()
+    return s if s in ("soundbox", "statement", "both") else "both"
 
 
 def _sdir(sid: str) -> Path:
@@ -100,6 +100,9 @@ def _refresh_clips(s: dict):
             s["consent"][name]["has_clip"] = has(key)
     for g in s.get("gaps", []):
         g["has_clip"] = has(g.get("key", ""))
+    for c in (s.get("analysis") or {}).get("checks", []):
+        if c.get("followup"):
+            c["followup"]["has_clip"] = has(c["followup"].get("key", ""))
 
 
 def save(s: dict):
@@ -159,7 +162,7 @@ def status():
 @app.post("/api/session")
 def create_session(body: dict | None = Body(default=None)):
     body = body or {}
-    src = body.get("source") if body.get("source") in ("soundbox", "statement") else source()
+    src = body.get("source") if body.get("source") in ("soundbox", "statement", "both") else source()
     with LOCK:
         sid = secrets.token_hex(4)
         while sid in SESSIONS or (DATA_DIR / sid).exists():
@@ -317,3 +320,119 @@ def tts(body: dict = Body(...)):
         return _err(503, "tts_unavailable")
     audio, media = r
     return Response(audio, media_type=media, headers={"Cache-Control": "public, max-age=86400"})
+
+
+# --------------------------------------------------------------------------- statement upload
+
+@app.post("/api/statement")
+def upload_statement(session_id: str = Form(...), file: UploadFile = File(...)):
+    s = get_session(session_id)
+    if s is None:
+        return _err(404, "session_not_found")
+    data = file.file.read(statement.MAX_BYTES + 1)
+    if len(data) > statement.MAX_BYTES:
+        return JSONResponse({"error": "bad_statement", "message": "The statement file is larger than 2 MB."}, 400)
+    try:
+        text = data.decode("utf-8-sig")
+    except UnicodeDecodeError:
+        try:
+            text = data.decode("latin-1")
+        except Exception:
+            text = ""
+    try:
+        summary = statement.summarise_csv(text)
+    except statement.StatementError as e:
+        return JSONResponse({"error": "bad_statement", "message": str(e)}, 400)
+    with LOCK:
+        s["statement"] = {"source": "uploaded", "summary": summary}
+        try:
+            (_sdir(session_id) / "statement.csv").write_text(text, encoding="utf-8")
+        except OSError:
+            pass
+        if s.get("analysis") is not None:
+            flow.build_analysis(s)
+        save(s)
+    return {"ok": True, "summary": summary}
+
+
+# --------------------------------------------------------------------------- lender side
+
+def _app_row(s: dict) -> dict:
+    sl = s.get("slots") or {}
+
+    def val(k):
+        x = sl.get(k) or {}
+        return x.get("value") if x.get("status") in ("confirmed", "corrected") else None
+    rv = s.get("review")
+    return {"id": s["id"], "name": val("name") or "", "shop": (sl.get("shop_type_years") or {}).get("extra_text") or "",
+            "loan": val("loan_need"), "created_at": s.get("created_at"), "lang": s.get("lang", "hi-IN"),
+            "demo": bool(s.get("demo")),
+            "review": ({k: rv.get(k) for k in ("decision", "label", "officer", "amount", "at")} if rv else None)}
+
+
+def applications() -> list:
+    with LOCK:
+        done = [s for s in SESSIONS.values() if s.get("state") == "DONE"]
+    return [_app_row(s) for s in sorted(done, key=lambda x: x.get("created_at") or "", reverse=True)]
+
+
+@app.get("/api/applications")
+def api_applications():
+    return applications()
+
+
+@app.get("/lender", response_class=HTMLResponse)
+def lender(request: Request):
+    apps = applications()
+    try:
+        from app.report import render_lender  # lazy: the report agent owns it
+        return HTMLResponse(render_lender(apps))
+    except Exception:
+        import html
+        rows = "".join(
+            f"<li><a href='/report/{a['id']}'>{html.escape(str(a['name'] or a['id']))}</a> · "
+            f"{html.escape(str(a['shop']))} · {loan_fmt(a['loan'])}"
+            f"{' · Demo application' if a['demo'] else ''}"
+            f"{' · ' + html.escape(a['review']['label']) if a['review'] else ''}</li>" for a in apps)
+        return HTMLResponse(f"<!doctype html><meta charset=utf-8><title>Saakh applications</title>"
+                            f"<h1>Applications</h1><ul>{rows or '<li>No applications yet.</li>'}</ul>")
+
+
+def loan_fmt(v) -> str:
+    from app.numbers_hi import format_inr
+    return format_inr(v) if isinstance(v, (int, float)) else "-"
+
+
+@app.post("/api/review/{sid}")
+def post_review(sid: str, body: dict = Body(default={})):
+    s = get_session(sid)
+    if s is None:
+        return _err(404, "session_not_found")
+    if s.get("state") != "DONE":
+        return JSONResponse({"error": "not_sent", "message": "This application has not been sent yet."}, 400)
+    with LOCK:
+        try:
+            r = review.apply_review(s, body if isinstance(body, dict) else {})
+        except review.ReviewError as e:
+            return JSONResponse({"error": "bad_review", "message": str(e)}, 400)
+        save(s)
+    return {"ok": True, "review": r}
+
+
+# --------------------------------------------------------------------------- startup
+
+def _load_all():
+    """Reload saved sessions (finished applications) from disk, then make sure the demo exists."""
+    try:
+        for d in DATA_DIR.iterdir():
+            if SID_RE.match(d.name) and (d / "session.json").is_file():
+                get_session(d.name)
+    except OSError:
+        pass
+    try:
+        seed.ensure(SESSIONS, save, get_session)
+    except Exception:
+        pass
+
+
+_load_all()

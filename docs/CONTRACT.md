@@ -164,3 +164,42 @@ API changes:
 - `POST /api/answer` and `POST /api/soundbox` accept optional `transcript_en`; the server parses with the session language's parser and falls back to the other texts. `raw_text` keeps the words as spoken.
 - Browser fallback (no key): `SpeechRecognition.lang` and the `speechSynthesis` voice follow the session language; only `en-IN` and `hi-IN` are offered.
 - The lender file keeps English labels; the owner's words appear in whatever language they spoke.
+
+## Port of the earlier prototype's features (added last; overrides earlier sections where they conflict)
+
+The team's first prototype (Node/React, read-only copy at `/private/tmp/claude-501/-Users-shreshthbehal--claude-spares-spare-mgwQqs/90992445-6c5b-4a3f-9711-6ca45a3a92fe/scratchpad/teammate/repo`, also in this repo's git history at `origin/main`) had features this build lacks. They are ported here, on this server. Read its `server/src/checks.js`, `statement.js`, `application.js`, `review.js`, `seed.js`, and `web/src/screens/Report.jsx`, `Lender.jsx`, `ReviewPanel.jsx` and port behaviour faithfully; improve wording only where it must fit this build.
+
+Ownership additions: logic owns `app/statement.py`, `app/checks.py`, `app/review.py`, `app/seed.py`, their tests, `demo/sample-statement.csv` (the prototype's 3-month sample, already copied in); report owns `app/templates/lender.html` and `report.render_lender`; frontend owns everything under `app/static/` except `report.css`.
+
+### Questions: ten slots
+Order: `name` (text; "What is your name?"), `shop_type_years`, `sales_good_day`, `sales_slow_day`, `cash_share`, `rent`, `stock_monthly`, `household_monthly` (rupees; "How much does your household spend in a month?", sanity 0 to 5,00,000), `other_emi`, `loan_need`. `profile` has ten rows. Clip keys include the two new ids (and their `_alt`).
+
+### Statement and checks
+- `app/statement.py`: parse a bank/UPI CSV (the prototype's columns `date,description,counterparty,type,amount,balance`, and the older `date,description,credit,debit`), categorise rows, summarise: `{days, months, upi_daily_avg, customer_upi_count, supplier_monthly, top_suppliers: [{name, monthly}], cash_deposits_monthly, rent_monthly, emi_monthly, short: bool (under 30 days)}`.
+- `POST /api/statement` multipart `session_id`, `file` (CSV, max 2 MB) -> `{"ok": true, "summary": {...}}` or 400 `{"error": "bad_statement", "message": "..."}`. Stored per session and used instead of the sample. Without an upload the sample `demo/sample-statement.csv` is used.
+- `app/checks.py` `analyse(answers, summary, loan)` ports `checks.js`: checks `upi_sales`, `supplier`, `cash_deposits` (evidence), `margin` (illustrative ranges by business type), `adds_up`; plus `cashflow` lines and RBI microfinance indicators. Daily sales = average of good and slow day. The proposed EMI uses this build's loan maths (12 months, `LOAN_ANNUAL_RATE`), one consistent figure everywhere.
+- `session["analysis"]`:
+```jsonc
+{"business": {"key": "kirana", "label": "Kirana / general store"},
+ "statement": {"source": "sample|uploaded", "summary": {...}},
+ "checks": [{"id": "upi_sales", "kind": "statement|evidence|story", "title": "...",
+             "status": "match|mismatch|info",
+             "display_status": "match|explained_consistent|explained|unexplained|not_asked|info",
+             "numbers": {...}, "formula": "...", "question": "<as asked, session language>" ,
+             "followup": {"key": "gap_1", "transcript": "...", "transcript_en": null, "has_clip": true} }],
+ "cashflow": {"lines": [{"label": "Sales", "value": 195000, "how": "...", "source": "stated", "total": false}], "net_after_household": 0},
+ "rbi": {"household_income_monthly": 0, "household_income_annual": 0, "within_income_limit": true,
+         "repayment_cap": 0, "existing_emi": 0, "proposed_emi": 0, "total_emi": 0, "within_repayment_cap": true, "note": "..."},
+ "assumptions": {...}}
+```
+- Cross-check step. `CROSSCHECK_SOURCE` default is now `both`: first the soundbox listening step (a live sample of today's payments, kept in `session["crosscheck"]` and shown as "Payments heard today"), then the statement checks. Gap questions come from mismatched checks in the order `upi_sales`, `supplier`, `margin`, `adds_up`; at most two are asked aloud (clips `gap_1`, `gap_2`); further mismatches get `display_status: "not_asked"`. If the explanation to `upi_sales` contains a new cash share ("about seventy percent cash"), recompute and tell the owner whether it now matches (`explained_consistent`), as the prototype did. Wording is always a question about how the money moves. `soundbox` and `statement` alone still work as before. `session["gaps"]` stays, each entry gaining `check_id`.
+- Turn gains `"expect": "yesno|amount|text|free|none"` so the browser can offer its fallback controls.
+
+### Lender side
+- `GET /api/applications` -> `[{"id", "name", "shop", "loan", "created_at", "lang", "demo": bool, "review": {"decision", "label", "officer", "amount", "at"} | null}]` for every sent (DONE) application, newest first; applications are reloaded from disk at startup.
+- `GET /lender` -> the applications list page (`report.render_lender(apps)`), linking to each `/report/{sid}`.
+- `POST /api/review/{sid}` `{"officer", "decision": "approve|approve_lower|visit|more_info|decline", "amount", "notes"}` -> `{"ok": true, "review": {...}}` or 400 `{"error", "message"}`; rules as in the prototype's `review.js`; earlier decisions kept in `session["review_history"]`.
+- `app/seed.py`: at startup, if absent, create one finished demo application ("Sunita Devi", kirana, the prototype's demo story) with `"demo": true`, id `5a11e7a0`, no audio clips. It is marked "Demo application" wherever shown.
+- The lender file gains a second page: checks (status, formula, the question and the owner's explanation with play), cash flow, RBI microfinance indicators (marked illustrative), and the officer's decision panel (interactive on screen; printed as a record once decided). Page one stays the interview file.
+
+Not ported: the Wispr API hook (no API access) and the Gemini fallback (this build uses `LLM_API_KEY` for the optional summary).

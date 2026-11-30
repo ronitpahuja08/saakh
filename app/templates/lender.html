@@ -1,0 +1,72 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Saakh applications</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wdth,wght@12..96,75..100,400..700&family=Geist:wght@400;500;600&family=Geist+Mono:wght@400;500&family=Mukta:wght@400;500;600&family=Noto+Sans+Bengali:wght@400;600&family=Noto+Sans+Devanagari:wght@400;600&family=Noto+Sans+Gujarati:wght@400;600&family=Noto+Sans+Gurmukhi:wght@400;600&family=Noto+Sans+Kannada:wght@400;600&family=Noto+Sans+Malayalam:wght@400;600&family=Noto+Sans+Tamil:wght@400;600&family=Noto+Sans+Telugu:wght@400;600&display=swap" rel="stylesheet">
+<style>
+{{ css|safe }}
+</style>
+</head>
+<body class="lender">
+<nav class="doc-nav" aria-label="Saakh">
+  <a class="link-btn" href="/">Back to the interview</a>
+</nav>
+<main class="sheet">
+  <header class="masthead">
+    <div class="topline">
+      <span class="wordmark"><span class="wm-latin">Saakh</span><span class="wm-deva" lang="hi">साख</span></span>
+      <span class="doc-kind">Loan officer view</span>
+    </div>
+    <div class="title-row">
+      <div>
+        <h1>Applications</h1>
+        <p class="applicant"><span class="applicant-shop">Each file is an assessment aid. The decision stays with the loan officer.</span></p>
+      </div>
+      {% if apps %}
+      <dl class="meta">
+        <div><dt>Files</dt><dd class="fig">{{ apps|length }}</dd></div>
+        <div><dt>Awaiting officer</dt><dd class="fig">{{ waiting }}</dd></div>
+      </dl>
+      {% endif %}
+    </div>
+    <p class="notice" role="note"><span class="notice-mark">Notice</span><span>Prototype: simulated lender and payment data</span></p>
+  </header>
+
+  <div class="ledger apps">
+    <div class="row app-row row-heads" aria-hidden="true">
+      <span class="c-margin"></span>
+      <span class="a-name">Applicant</span>
+      <span class="a-shop">Shop</span>
+      <span class="a-date">Received</span>
+      <span class="a-lang">Language</span>
+      <span class="a-status">Status</span>
+      <span class="a-loan">Amount asked</span>
+    </div>
+    {% for a in apps %}
+    <a class="row app-row" href="/report/{{ a.id }}" aria-label="Open the file for {{ a.name }}">
+      <span class="c-margin fig a-id">{{ a.id }}</span>
+      <span class="a-name"><span class="a-name-text">{{ a.name }}</span>{% if a.demo %} <span class="chip chip-info">Demo</span>{% endif %}</span>
+      <span class="a-shop">{{ a.shop }}</span>
+      <span class="a-date">{{ a.date }}</span>
+      <span class="a-lang">{{ a.lang }}</span>
+      <span class="a-status"><span class="chip chip-{{ a.tone }}">{{ a.status }}</span></span>
+      <span class="a-loan fig">{{ a.loan }}</span>
+    </a>
+    {% else %}
+    <div class="row empty">
+      <span class="c-margin"></span>
+      <span class="empty-text">No applications yet. A file appears here once the owner finishes the interview and agrees to send it. <a href="/">Start an interview</a></span>
+    </div>
+    {% endfor %}
+  </div>
+
+  <footer class="foot">
+    <p>{{ footer }}</p>
+  </footer>
+</main>
+</body>
+</html>

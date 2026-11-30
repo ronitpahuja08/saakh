@@ -13,12 +13,14 @@ from app import main  # noqa: E402
 client = TestClient(main.app)
 
 ANSWERS = {
+    "name": "मेरा नाम सुनीता देवी है",
     "shop_type_years": "किराने की दुकान है, दस साल से",
     "sales_good_day": "आठ हज़ार",
     "sales_slow_day": "पाँच हज़ार",
     "cash_share": "सौ में से साठ",
     "rent": "अपनी है",
     "stock_monthly": "एक लाख अस्सी हज़ार",
+    "household_monthly": "नौ हज़ार",
     "other_emi": "कोई नहीं",
     "loan_need": "पचास हज़ार चाहिए माल के लिए",
 }
@@ -47,9 +49,10 @@ def check_shape(t):
     for k in ("session_id", "state", "lang", "slot", "say", "listen", "clip_key", "heard", "profile",
               "crosscheck", "loan", "report_url", "progress"):
         assert k in t
-    assert len(t["profile"]) == 8
+    assert len(t["profile"]) == 10
     assert [r["slot"] for r in t["profile"]] == list(main.flow.ORDER)
-    assert t["progress"]["total"] == 12
+    assert t["progress"]["total"] == 14
+    assert t["expect"] in ("yesno", "amount", "text", "free", "none")
     assert all("label" in r and "words" in r for r in t["profile"])
     if t["heard"] is not None:
         assert "words" in t["heard"] and "words_hi" in t["heard"]
@@ -82,7 +85,12 @@ def test_happy_path_soundbox():
     assert t["progress"]["step"] == 1
 
     t = ans(sid, "हाँ")
-    assert t["state"] == "ASK" and t["slot"] == "shop_type_years"
+    assert t["state"] == "ASK" and t["slot"] == "name" and t["expect"] == "text"
+    assert t["say"] == ["आपका नाम क्या है?"]
+    t = ans(sid, ANSWERS["name"])
+    assert t["state"] == "CONFIRM" and t["say"] == ["सुनीता देवी।", "सही है?"] and t["expect"] == "yesno"
+    t = ans(sid, "हाँ")
+    assert t["slot"] == "shop_type_years" and row(t, "name")["display"] == "सुनीता देवी"
     t = ans(sid, ANSWERS["shop_type_years"])
     assert t["state"] == "CONFIRM" and "दस साल से।" in t["say"][0] and "किराने" in t["say"][0]
     t = ans(sid, "हाँ")
@@ -99,6 +107,10 @@ def test_happy_path_soundbox():
     assert t["say"] == ["अपनी दुकान।", "सही है?"]
     t = ans(sid, "हाँ")
     t = ans(sid, "एक लाख अस्सी हज़ार"); t = ans(sid, "हाँ")
+    assert t["slot"] == "household_monthly" and t["say"] == ["घर का महीने का खर्च कितना है?"] and t["expect"] == "amount"
+    t = ans(sid, "नौ हज़ार")
+    assert t["say"] == ["नौ हज़ार रुपये।", "सही है?"]
+    t = ans(sid, "हाँ")
     t = ans(sid, "कोई नहीं")
     assert t["say"] == ["कोई किस्त नहीं।", "सही है?"]
     t = ans(sid, "हाँ")
@@ -122,7 +134,9 @@ def test_happy_path_soundbox():
     t = ans(sid, "बाकी लोग नकद देते हैं, कुछ उधार भी")
     assert t["state"] == "READBACK" and t["say"][-1] == "सब सही है?"
     assert any("आठ हज़ार" in s for s in t["say"])
-    assert 4 <= len([s for s in t["say"] if s not in ("धन्यवाद।", "सब सही है?")]) <= 5
+    assert 4 <= len([s for s in t["say"] if s not in ("धन्यवाद।", "सब सही है?")]) <= 6
+    assert "आपका नाम सुनीता देवी है।" in t["say"]
+    assert "महीने का माल एक लाख अस्सी हज़ार रुपये का, घर का खर्च नौ हज़ार रुपये महीना, और कोई किस्त नहीं।" in t["say"]
 
     t = ans(sid, "हाँ")
     assert t["state"] == "SEND_CONSENT" and t["clip_key"] == "consent_send"
@@ -285,6 +299,9 @@ def test_gibberish_out_of_range_and_missing_loan():
     assert t["state"] == "CONSENT"
     t = ans(sid, "हाँ")
     t = ans(sid, "!!!")
+    assert t["say"] == ["मुझे नाम समझ नहीं आया, एक बार फिर बोलिए।"] and t["slot"] == "name"
+    t = ans(sid, "सुनीता"); t = ans(sid, "हाँ")
+    t = ans(sid, "!!!")
     t = ans(sid, "किराना")
     assert t["say"] == ["और कितने साल से चल रही है?"]
     t = ans(sid, "पाँच साल")
@@ -305,7 +322,7 @@ def test_gibberish_out_of_range_and_missing_loan():
     for _ in range(3):
         t = ans(sid, "🙂🙂")
     assert t["slot"] == "stock_monthly" and row(t, "rent")["status"] == "not_captured"
-    t = ans(sid, "बाद में"); t = ans(sid, "बाद में")
+    t = ans(sid, "बाद में"); t = ans(sid, "बाद में"); t = ans(sid, "बाद में")
     t = ans(sid, "बाद में")
     assert t["state"] == "CROSSCHECK_LISTEN"
     t = ans(sid, "", "silence")
@@ -349,12 +366,14 @@ def test_digit_range_from_sarvam_style():
 
 
 EN_ANSWERS = {
+    "name": "my name is sunita devi",
     "shop_type_years": "grocery shop, ten years",
     "sales_good_day": "eight thousand",
     "sales_slow_day": "5000",
     "cash_share": "sixty out of a hundred",
     "rent": "we own it",
     "stock_monthly": "one lakh eighty thousand",
+    "household_monthly": "nine thousand",
     "other_emi": "none",
     "loan_need": "fifty thousand for stock",
 }
@@ -367,6 +386,12 @@ def test_happy_path_english_default():
     assert t["say"] == ["Hello.", "I am Saakh.",
                         "I will ask a few questions about your shop and send your answers to the lending company.",
                         "Your voice will be recorded.", "Are you ready?"]
+    t = ans(sid, "yes")
+    assert t["say"] == ["What is your name?"]
+    t = ans(sid, EN_ANSWERS["name"])
+    assert t["say"] == ["Sunita Devi.", "Is that right?"]
+    t = ans(sid, "Sunita Kumari")  # a different name at the confirm is the corrected answer
+    assert t["say"] == ["Sunita Kumari.", "Is that right?"]
     t = ans(sid, "yes")
     assert t["say"] == ["What does your shop sell, and how many years has it been running?"]
     assert row(t, "rent")["label"] == "Monthly rent"
@@ -387,6 +412,8 @@ def test_happy_path_english_default():
     assert t["say"] == ["Your own shop.", "Is that right?"]
     t = ans(sid, "yes")
     t = ans(sid, EN_ANSWERS["stock_monthly"]); t = ans(sid, "yes")
+    assert t["say"] == ["How much does your household spend in a month?"]
+    t = ans(sid, "nine thousand"); t = ans(sid, "yes")
     t = ans(sid, "none")
     assert t["say"] == ["No other instalments.", "Is that right?"]
     t = ans(sid, "yes")
@@ -469,7 +496,11 @@ def test_beta_language_translation_failure_keeps_english(monkeypatch):
     assert calls and all(l == "ta-IN" for _, l in calls)
     # the owner speaks Tamil; Sarvam's English translation is what gets parsed
     t = client.post("/api/answer", json={"session_id": sid, "transcript": "ஆமாம்", "transcript_en": "Yes"}).json()
-    assert t["state"] == "ASK"
+    assert t["state"] == "ASK" and t["slot"] == "name"
+    t = client.post("/api/answer", json={"session_id": sid, "transcript": "சுனிதா", "transcript_en": "Sunita"}).json()
+    assert t["say"][0] == "சுனிதா."
+    t = client.post("/api/answer", json={"session_id": sid, "transcript": "ஆமாம்", "transcript_en": "Yes"}).json()
+    assert t["slot"] == "shop_type_years"
     t = client.post("/api/answer", json={"session_id": sid, "transcript": "மளிகைக் கடை, பத்து வருடம்",
                                          "transcript_en": "Grocery shop, ten years"}).json()
     assert t["state"] == "CONFIRM" and t["say"][-1] == "Is that right?"
@@ -486,7 +517,7 @@ def test_beta_language_translated(monkeypatch):
     t = start("bn-IN")
     assert t["say"][0] == "[bn-IN] Hello."
     t = ans(t["session_id"], "yes")
-    assert t["say"] == ["[bn-IN] What does your shop sell, and how many years has it been running?"]
+    assert t["say"] == ["[bn-IN] What is your name?"]
     assert row(t, "rent")["label"] == "Monthly rent"
 
 
@@ -502,3 +533,94 @@ def test_stt_route_with_mocked_sarvam(monkeypatch):
     r = client.post("/api/stt", data={"lang": "hi-IN", "purpose": "soundbox"},
                     files={"file": ("a.webm", b"x", "audio/webm")})
     assert r.json() == {"transcript": "x", "transcript_en": None} and seen == {"lang": "hi-IN", "purpose": "soundbox"}
+
+
+SUNITA_EN = {"name": "Sunita Devi", "shop_type_years": "kirana shop, six years", "sales_good_day": "3500",
+             "sales_slow_day": "2500", "cash_share": "fifty out of a hundred", "rent": "3500",
+             "stock_monthly": "seventy two thousand", "household_monthly": "nine thousand", "other_emi": "1500",
+             "loan_need": "fifty thousand for a fridge"}
+SUNITA_HI = {"name": "मेरा नाम सुनीता देवी है", "shop_type_years": "किराना की दुकान है, छह साल से",
+             "sales_good_day": "साढ़े तीन हज़ार", "sales_slow_day": "ढाई हज़ार", "cash_share": "सौ में से पचास",
+             "rent": "साढ़े तीन हज़ार", "stock_monthly": "बहत्तर हज़ार", "household_monthly": "नौ हज़ार",
+             "other_emi": "पंद्रह सौ", "loan_need": "पचास हज़ार, नया फ्रिज लेना है"}
+
+
+def _both_until_gap(monkeypatch, lang, answers, yes):
+    monkeypatch.setenv("CROSSCHECK_SOURCE", "both")
+    sid = start(lang)["session_id"]
+    t = interview(sid, answers, yes=yes)
+    assert t["state"] == "CROSSCHECK_LISTEN" and t["expect"] == "none"
+    client.post("/api/soundbox", json={"session_id": sid, "transcript": "पेटीएम पर पचास रुपये प्राप्त हुए"})
+    t = ans(sid, "", "soundbox_done")
+    return sid, t
+
+
+def test_both_source_english_sunita(monkeypatch):
+    sid, t = _both_until_gap(monkeypatch, None, SUNITA_EN, "yes")
+    assert t["state"] == "GAP_QUESTION" and t["clip_key"] == "gap_1" and t["expect"] == "free"
+    assert t["crosscheck"]["label"] == "Payments heard today" and t["crosscheck"]["total"] == 50
+    assert t["say"][0] == "Now I will compare your answers with the bank statement."
+    assert t["say"][1] == "You said about three thousand rupees of sales a day, with fifty out of every hundred in cash."
+    assert t["say"][-1] == "How does the rest of the money come in?"
+    t = ans(sid, "most customers pay cash, about seventy percent")
+    assert t["state"] == "READBACK"
+    assert "With seventy out of every hundred in cash, the numbers now match." in t["say"]
+    s = main.SESSIONS[sid]
+    assert s["slots"]["cash_share"]["value"] == 70 and s["slots"]["cash_share"]["status"] == "corrected"
+    assert s["gaps"][0]["check_id"] == "upi_sales" and s["gaps"][0]["update"] == {"field": "cash_share", "from": 50, "to": 70}
+    c = {x["id"]: x for x in s["analysis"]["checks"]}
+    assert c["upi_sales"]["display_status"] == "explained_consistent"
+    assert c["upi_sales"]["question"].startswith("You said about three thousand rupees")
+    assert c["supplier"]["display_status"] == "match" and c["cash_deposits"]["display_status"] == "info"
+    assert s["analysis"]["rbi"]["proposed_emi"] == 4728
+    t = ans(sid, "yes"); t = ans(sid, "yes")
+    assert t["state"] == "DONE"
+    assert sid in [a["id"] for a in client.get("/api/applications").json()]
+
+
+def test_both_source_hindi_sunita(monkeypatch):
+    sid, t = _both_until_gap(monkeypatch, "hi-IN", SUNITA_HI, "हाँ")
+    assert t["say"][0] == "अब मैं आपके जवाब बैंक स्टेटमेंट से मिलाती हूँ।"
+    assert t["say"][-1] == "बाकी पैसा कैसे आता है?"
+    t = ans(sid, "असल में ज़्यादातर ग्राहक नकद ही देते हैं, करीब सत्तर परसेंट।")
+    assert "सौ में से सत्तर नकद के हिसाब से अब आंकड़े मिलते हैं।" in t["say"]
+    assert main.SESSIONS[sid]["analysis"]["checks"][0]["display_status"] == "explained_consistent"
+
+
+def test_both_source_two_questions_then_not_asked(monkeypatch):
+    answers = {**SUNITA_EN, "stock_monthly": "one lakh fifty thousand"}
+    sid, t = _both_until_gap(monkeypatch, None, answers, "yes")
+    assert t["state"] == "GAP_QUESTION" and t["clip_key"] == "gap_1"
+    t = ans(sid, "I don't know")
+    assert t["state"] == "GAP_QUESTION" and t["clip_key"] == "gap_2"
+    assert t["say"][-1] == "Do you pay for the rest in cash?"
+    t = ans(sid, "yes, I buy some stock in cash at the mandi")
+    assert t["state"] == "READBACK"
+    s = main.SESSIONS[sid]
+    st = {c["id"]: c["display_status"] for c in s["analysis"]["checks"]}
+    assert st["upi_sales"] == "unexplained" and st["supplier"] == "explained"
+    assert st["margin"] == "not_asked" and st["adds_up"] == "not_asked"
+    assert [g["check_id"] for g in s["gaps"]] == ["upi_sales", "supplier"]
+
+
+def test_soundbox_mode_still_builds_analysis():
+    sid = start()["session_id"]
+    interview(sid)
+    t = ans(sid, "", "silence"); t = ans(sid, "", "silence")
+    assert t["state"] == "READBACK"
+    assert main.SESSIONS[sid]["analysis"]["checks"]
+
+
+def test_default_source_is_both_and_asks_upi_statement_question(monkeypatch):
+    monkeypatch.delenv("CROSSCHECK_SOURCE", raising=False)
+    assert client.get("/api/status").json()["source"] == "both"
+    sid = start(None)["session_id"]
+    t = interview(sid, SUNITA_EN, yes="yes")
+    assert t["state"] == "CROSSCHECK_LISTEN"
+    t = ans(sid, "", "silence"); t = ans(sid, "", "silence")   # nothing heard from the soundbox
+    assert t["state"] == "GAP_QUESTION" and t["clip_key"] == "gap_1"
+    assert t["say"][-1] == "How does the rest of the money come in?" and "statement shows" in t["say"][2]
+    assert t["crosscheck"]["statement"] == {"source": "sample", "summary": {"days": 92, "short": False}}
+    assert main.SESSIONS[sid]["flow"]["asked_checks"] == ["upi_sales"]
+    t = ans(sid, "about seventy percent is cash")
+    assert t["state"] == "READBACK" and main.SESSIONS[sid]["gaps"][0]["check_id"] == "upi_sales"

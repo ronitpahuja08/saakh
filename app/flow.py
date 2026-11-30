@@ -10,7 +10,7 @@ import re
 import threading
 from datetime import datetime, timedelta, timezone
 
-from app import crosscheck, llm, loan, sarvam
+from app import checks, crosscheck, llm, loan, sarvam, statement
 from app import numbers_hi as nh
 
 try:
@@ -31,6 +31,9 @@ LANG_NAMES = {
 DEFAULT_LANG = "en-IN"
 
 SLOTS = [
+    {"id": "name", "label_hi": "नाम", "label_en": "Name",
+     "question_hi": "आपका नाम क्या है?", "question_en": "What is your name?",
+     "kind": "text", "lo": 0, "hi": 0},
     {"id": "shop_type_years", "label_hi": "दुकान", "label_en": "Shop type and years running",
      "question_hi": "आपकी दुकान किस चीज़ की है, और कितने साल से चल रही है?",
      "question_en": "What does your shop sell, and how many years has it been running?",
@@ -54,6 +57,10 @@ SLOTS = [
      "question_hi": "महीने में कितने रुपये का माल खरीदते हैं?",
      "question_en": "How many rupees of stock do you buy in a month?",
      "kind": "rupees", "lo": 0, "hi": 5000000},
+    {"id": "household_monthly", "label_hi": "घर का खर्च", "label_en": "Household spending per month",
+     "question_hi": "घर का महीने का खर्च कितना है?",
+     "question_en": "How much does your household spend in a month?",
+     "kind": "rupees", "lo": 0, "hi": 500000},
     {"id": "other_emi", "label_hi": "दूसरी किस्त", "label_en": "Other EMIs per month",
      "question_hi": "कोई और किस्त चल रही है? हर महीने कितनी?",
      "question_en": "Do you pay any other loan instalment? How much each month?",
@@ -65,7 +72,7 @@ SLOTS = [
 ]
 SLOT = {s["id"]: s for s in SLOTS}
 ORDER = [s["id"] for s in SLOTS]
-TOTAL_STEPS = 12
+TOTAL_STEPS = 14   # consent, ten questions, cross-check, read-back, send
 MAX_TRIES = 3
 
 # --------------------------------------------------------------------------- message catalog
@@ -91,6 +98,19 @@ MSG = {
     "thanks": {"en": "Thank you.", "hi": "धन्यवाद।"},
     "how_many_years": {"en": "And for how many years has it been running?", "hi": "और कितने साल से चल रही है?"},
     "right_q": {"en": "Is that right?", "hi": "सही है?"},
+    "c_name": {"en": "{n}.", "hi": "{n}।"},
+    "name_not_understood": {"en": "I did not catch your name. Please say it once more.",
+                            "hi": "मुझे नाम समझ नहीं आया, एक बार फिर बोलिए।"},
+    "rb_name": {"en": "Your name is {n}.", "hi": "आपका नाम {n} है।"},
+    "rb_household": {"en": "your household spends {h} rupees a month", "hi": "घर का खर्च {h} रुपये महीना"},
+    "checks_intro": {"en": "Now I will compare your answers with the bank statement.",
+                     "hi": "अब मैं आपके जवाब बैंक स्टेटमेंट से मिलाती हूँ।"},
+    "checks_match": {"en": "Your answers and the bank statement match closely.",
+                     "hi": "आपके जवाब और बैंक स्टेटमेंट मिलते-जुलते हैं।"},
+    "cash_now_match": {"en": "With {w} out of every hundred in cash, the numbers now match.",
+                       "hi": "सौ में से {w} नकद के हिसाब से अब आंकड़े मिलते हैं।"},
+    "cash_still_gap": {"en": "Even with {w} out of every hundred in cash, some difference remains; the officer will go through it with you.",
+                       "hi": "सौ में से {w} नकद मानकर भी कुछ फ़र्क बचता है; अधिकारी इसे आपके साथ देखेंगे।"},
     "c_rupees": {"en": "{w} rupees.", "hi": "{w} रुपये।"},
     "c_own": {"en": "Your own shop.", "hi": "अपनी दुकान।"},
     "c_none": {"en": "No other instalments.", "hi": "कोई किस्त नहीं।"},
@@ -146,6 +166,9 @@ MSG = {
 # read-back fix: first match wins, so the more specific words come first.
 # Devanagari keywords match as substrings; Latin ones as whole words ("rent" must not match "current").
 FIX_KEYWORDS = [
+    (("नाम", "naam", "name"), "name"),
+    (("घर का खर्च", "घर के खर्च", "घर", "ghar", "household", "home expenses", "home expense", "home",
+      "family expenses"), "household_monthly"),
     (("हल्के", "हल्का", "halke", "slow", "quiet", "low day"), "sales_slow_day"),
     (("अच्छे दिन", "अच्छा दिन", "achhe din", "good day", "good days"), "sales_good_day"),
     (("किराया", "किराए", "किराये", "kiraya", "rent"), "rent"),
@@ -285,6 +308,25 @@ def _parse(session, text: str, kind: str):
     return None
 
 
+_NAME_LEAD = re.compile(r"^\s*(?:my\s+name\s+is|my\s+name's|name\s+is|i\s+am|i'm|this\s+is|it\s+is|it's|"
+                        r"मेरा\s+नाम|मेरा\s+नाम\s+है|हमारा\s+नाम|नाम|mera\s+naam|naam)\s*[:,-]?\s*", re.I)
+_NAME_TAIL = re.compile(r"\s*(?:है|हैं|hai|जी|ji)\s*$", re.I)
+
+
+def name_from(text: str) -> str:
+    """'मेरा नाम सुनीता देवी है' -> 'सुनीता देवी'; 'my name is sunita devi' -> 'Sunita Devi'."""
+    t = re.sub(r"[।.!?,]+$", "", (text or "").strip()).strip()
+    t = _NAME_LEAD.sub("", t)
+    for _ in range(2):
+        t = _NAME_TAIL.sub("", t).strip(" ,.")
+    t = re.sub(r"\s+", " ", t)[:60]
+    if not re.search(r"[^\W\d_]", t):
+        return ""
+    if t.isascii():
+        t = " ".join(w[:1].upper() + w[1:] for w in t.split())
+    return t
+
+
 def _clean(text: str, filler: set) -> str:
     toks = [t for t in _TOKS.split(text or "") if t and t.lower() not in filler]
     return " ".join(toks).strip()
@@ -294,6 +336,8 @@ def _display(session, sid: str, value, flags) -> str:
     if value is None:
         return ""
     kind, flags, hi = SLOT[sid]["kind"], flags or [], _cat(session) == "hi"
+    if kind == "text":
+        return str(value)
     if kind == "share":
         return f"{value} / 100"
     if kind == "years":
@@ -309,6 +353,8 @@ def _words_lang(cat: str, sid: str, value, flags) -> str:
     if value is None:
         return ""
     kind, flags = SLOT[sid]["kind"], flags or []
+    if kind == "text":
+        return str(value)
     w = nh.to_hindi_words(int(value)) if cat == "hi" else _en_words(value)
     if cat == "hi":
         if kind == "share":
@@ -356,7 +402,8 @@ def new_session(sid: str, source: str = "soundbox", lang: str = DEFAULT_LANG) ->
         "id": sid, "created_at": now_iso(), "state": "CONSENT", "lang": normalise_lang(lang),
         "slots": {s: _empty_slot() for s in ORDER},
         "consent": {"start": None, "send": None},
-        "crosscheck": None, "gaps": [], "loan": None,
+        "crosscheck": None, "gaps": [], "loan": None, "analysis": None, "statement": None,
+        "demo": False, "review": None, "review_history": [],
         "status": {"llm": "set" if llm.is_set() else "not set", "source": source},
         "flow": {"slot": None, "pending": None, "tries": 0, "silence": 0, "range": None, "mode": "interview",
                  "gap_qs": [], "gap_i": 0, "prompt": [], "shop_partial": "", "fix_prev": None,
@@ -368,16 +415,17 @@ def _progress_for(session) -> int:
     st, f = session["state"], session["flow"]
     if st == "CONSENT":
         return 1
+    n = len(ORDER)
     if st == "CONFIRM" and f.get("mode") == "fix":
-        return 11
+        return n + 3
     if st in ("ASK", "CONFIRM"):
         return 2 + ORDER.index(f["slot"]) if f.get("slot") in ORDER else 2
     if st in ("CROSSCHECK_LISTEN", "GAP_QUESTION"):
-        return 10
+        return n + 2
     if st in ("READBACK", "FIX"):
-        return 11
+        return n + 3
     if st in ("SEND_CONSENT", "DONE"):
-        return 12
+        return n + 4
     return f.get("progress", 1)
 
 
@@ -398,6 +446,8 @@ def _profile(session) -> list:
 def _cc_label(session, cc) -> str:
     if _cat(session) == "hi":
         return cc.get("label_hi") or ""
+    if cc.get("label_en"):
+        return cc["label_en"]
     return crosscheck.STATEMENT_LABEL_EN if cc.get("source") == "statement" else crosscheck.SOUNDBOX_LABEL_EN
 
 
@@ -413,6 +463,11 @@ def turn(session, say, listen="answer", clip_key=None, heard=None) -> dict:
         for k in ("upi_per_day", "supplier_debits", "implied_cash_pct", "gap_points"):
             if cc.get(k) is not None:
                 cc_out[k] = cc[k]
+        an_st = (session.get("analysis") or {}).get("statement")
+        if an_st and an_st.get("summary"):
+            sm = an_st["summary"]
+            cc_out["statement"] = {"source": an_st.get("source", "sample"),
+                                   "summary": {"days": sm.get("days"), "short": bool(sm.get("short"))}}
     say = [x for x in say if x]
     heard = dict(heard) if heard else None
     if heard is not None:
@@ -432,7 +487,22 @@ def turn(session, say, listen="answer", clip_key=None, heard=None) -> dict:
         "profile": _profile(session), "crosscheck": cc_out, "loan": session.get("loan"),
         "report_url": f"/report/{session['id']}" if st == "DONE" else None,
         "progress": {"step": f["progress"], "total": TOTAL_STEPS},
+        "expect": _expect(session),
     }
+
+
+def _expect(session) -> str:
+    """What kind of answer the browser should offer a fallback control for."""
+    st, f = session["state"], session["flow"]
+    if st in ("CONSENT", "CONFIRM", "SEND_CONSENT"):
+        return "yesno"
+    if st == "ASK" or (st == "FIX" and f.get("slot")):
+        if f.get("range"):
+            return "amount"
+        return "text" if SLOT.get(f.get("slot"), {}).get("kind") in ("text", "years") else "amount"
+    if st in ("GAP_QUESTION", "READBACK", "FIX"):
+        return "free"
+    return "none"
 
 
 def start_turn(session) -> dict:
@@ -525,6 +595,8 @@ def _reask(session, prefix, heard=None):
 def _confirm_say(session, sid, p) -> list:
     v, flags, meta = p["value"], p["flags"], SLOT[sid]
     right = T(session, "right_q")
+    if meta["kind"] == "text":
+        return [T(session, "c_name", n=v), right]
     if "own" in flags:
         return [T(session, "c_own"), right]
     if "none" in flags:
@@ -621,6 +693,17 @@ def _slot_answer(session, text, prefix=None):
     f = session["flow"]
     sid = f["slot"]
     meta = SLOT[sid]
+    if meta["kind"] == "text":
+        name = name_from(text or f.get("cur_en") or "")
+        if not name:
+            heard = _heard_text(text, False)
+            done = _fail_try(session, sid, heard)
+            if done:
+                return done
+            session["state"] = "FIX" if f["mode"] == "fix" else "ASK"
+            return _prompt_turn(session, [T(session, "name_not_understood")], heard=heard, set_prompt=False)
+        return _to_confirm(session, sid, {"value": name, "flags": [], "remainder": "", "raw_text": text}, text,
+                           prefix=prefix)
     p = _parse(session, text, meta["kind"])
     if p is None:
         spoken = text or f.get("cur_en") or ""
@@ -653,8 +736,14 @@ def _confirm_answer(session, text):
     sid, pending = f["slot"], f["pending"]
     meta = SLOT[sid]
     yn = _yn(session, text)
-    p = _parse(session, text, meta["kind"])
     f.setdefault("alt", {})[sid] = "discard"
+    if meta["kind"] == "text":
+        if yn is None and name_from(text):
+            f["alt"][sid] = "promote"  # a different name said at the confirm is the corrected answer
+            return _slot_answer(session, text)
+        p = None
+    else:
+        p = _parse(session, text, meta["kind"])
     if p is not None:
         if "none" in p["flags"]:
             p = None  # at a confirm, "no" is a refusal, not "no EMI"
@@ -696,6 +785,8 @@ def _start_crosscheck(session, prefix=None, heard=None):
         session["crosscheck"] = crosscheck.read_statement()
         return _finish_crosscheck(session, prefix=(prefix or []) + [T(session, "statement_intro")], heard=heard)
     session["crosscheck"] = crosscheck.new_soundbox_tally()
+    if source == "both":
+        session["crosscheck"].update({"label_hi": "आज सुने गए भुगतान", "label_en": "Payments heard today"})
     session["state"] = "CROSSCHECK_LISTEN"
     return _prompt_turn(session, L(session, "soundbox_intro"), heard=heard, prefix=prefix)
 
@@ -717,8 +808,11 @@ def soundbox_segment(session, text, text_en=None) -> dict:
 
 def _finish_crosscheck(session, prefix=None, heard=None):
     f = session["flow"]
+    if session["status"].get("source") == "both":
+        return _finish_checks(session, prefix=prefix, heard=heard)
     cc, qs = crosscheck.analyse(session["slots"], session["crosscheck"], lang=_cat(session))
     session["crosscheck"] = cc
+    build_analysis(session)
     f["gap_qs"], f["gap_i"] = qs, 0
     pre = list(prefix or [])
     if qs:
@@ -726,6 +820,78 @@ def _finish_crosscheck(session, prefix=None, heard=None):
     if cc.get("gap_points") is not None and abs(cc["gap_points"]) <= crosscheck.GAP_THRESHOLD:
         pre.append(crosscheck.match_line(_cat(session)))
     return _readback(session, prefix=pre, heard=heard)
+
+
+def _finish_checks(session, prefix=None, heard=None):
+    """Source "both": after the soundbox sample, ask about mismatched statement/story checks (at most two)."""
+    f = session["flow"]
+    an = build_analysis(session)
+    by = {c["id"]: c for c in an["checks"]}
+    cat = _cat(session)
+    asked, qs = [], []
+    for cid in checks.CHECK_ORDER:
+        c = by.get(cid)
+        if c and c["status"] == "mismatch" and c.get("_q") and len(qs) < 2:
+            asked.append(cid)
+            say = c["_q"][cat]
+            qs.append({"kind": cid, "check_id": cid, "say": say, "question_hi": " ".join(say)})
+    f["asked_checks"], f["gap_qs"], f["gap_i"] = asked, qs, 0
+    build_analysis(session)
+    pre = list(prefix or [])
+    if qs:
+        return _ask_gap(session, prefix=pre + [T(session, "checks_intro")], heard=heard)
+    return _readback(session, prefix=pre + [T(session, "checks_match")], heard=heard)
+
+
+_PCT_RE = re.compile(r"(प्रतिशत|परसेंट|पर्सेंट|फीसदी|फ़ीसदी|%|percent|per cent|सौ में से|out of (a |every )?hundred|"
+                     r"out of 100|नकद|कैश|\bcash\b)", re.I)
+
+
+def _new_cash_share(session, text):
+    """A new cash share inside the explanation to the UPI question ("करीब सत्तर परसेंट नकद")."""
+    if not _PCT_RE.search(_scan(session, text)):
+        return None
+    p = _parse(session, text, "share")
+    if p and 0 <= p["value"] <= 100 and "range" not in p["flags"]:
+        return p["value"]
+    return None
+
+
+def _answers(session) -> dict:
+    shop = session["slots"]["shop_type_years"]
+    loan_s = session["slots"]["loan_need"]
+    out = {sid: _val(session, sid) for sid in ORDER}
+    out.update({"business_type": shop.get("extra_text") or shop.get("raw_text") or "",
+                "years": _val(session, "shop_type_years"), "loan_purpose": loan_s.get("extra_text") or ""})
+    return out
+
+
+def build_analysis(session) -> dict:
+    """Run the ported checks on the current answers and store session["analysis"] (contract shape)."""
+    st = session.get("statement") or {"source": "sample", "summary": statement.sample_summary()}
+    lo = loan.compute(_val(session, "loan_need"))
+    res = checks.analyse(_answers(session), st.get("summary"), lo)
+    gaps = {g["check_id"]: g for g in session.get("gaps", []) if g.get("check_id")}
+    asked = set(session["flow"].get("asked_checks") or [])
+    cat = _cat(session)
+    out_checks = []
+    for c in res["checks"]:
+        q = c.pop("question", None)
+        g = gaps.get(c["id"])
+        fu = None
+        if g:
+            fu = {"key": g["key"], "transcript": g.get("transcript", ""), "transcript_en": g.get("transcript_en"),
+                  "has_clip": bool(g.get("has_clip"))}
+        c["question"] = (g.get("question") or g.get("question_hi")) if g else (" ".join(q[cat]) if q else None)
+        c["followup"] = fu
+        c["display_status"] = checks.followup_status(c, fu, asked=c["id"] in asked)
+        c["_q"] = q
+        out_checks.append(c)
+    session["analysis"] = {"business": res["business"],
+                           "statement": {"source": st.get("source", "sample"), "summary": st.get("summary")},
+                           "checks": out_checks, "cashflow": res["cashflow"], "rbi": res["rbi"],
+                           "assumptions": res["assumptions"]}
+    return session["analysis"]
 
 
 def _ask_gap(session, prefix=None, heard=None):
@@ -753,8 +919,8 @@ def _gap_answer(session, text, skipped=False):
     q = f["gap_qs"][f["gap_i"]]
     key = f"gap_{f['gap_i'] + 1}"
     en = (f.get("cur_en") or "").strip() if not skipped else ""
-    gap = {"key": key, "kind": q["kind"], "question_hi": q["question_hi"], "question": q["question_hi"],
-           "transcript": (text or "").strip() or en, "transcript_en": en or None,
+    gap = {"key": key, "kind": q["kind"], "check_id": q.get("check_id"), "question_hi": q["question_hi"],
+           "question": q["question_hi"], "transcript": (text or "").strip() or en, "transcript_en": en or None,
            "summary_en": None, "has_clip": False, "skipped": skipped}
     if _is_beta(session):
         gap["question"] = " ".join(sarvam.translate_many(q["say"], session["lang"]))
@@ -763,6 +929,20 @@ def _gap_answer(session, text, skipped=False):
     f["gap_i"] += 1
     heard = _heard_text(gap["transcript"]) if not skipped else None
     pre = [T(session, "ok_later")] if skipped else [T(session, "thanks")]
+    if q.get("check_id") == "upi_sales" and not skipped:
+        new = _new_cash_share(session, text)
+        old = _val(session, "cash_share")
+        if new is not None and new != old:
+            sl = session["slots"]["cash_share"]
+            _commit(session, "cash_share", {"value": new, "flags": [], "extra_text": "",
+                                            "transcript": sl.get("raw_text") or ""}, "corrected")
+            sl.update({"updated_from": old, "updated_by": key})
+            gap["update"] = {"field": "cash_share", "from": old, "to": new}
+            an = build_analysis(session)
+            now = next((c for c in an["checks"] if c["id"] == "upi_sales"), None)
+            pre.append(T(session, "cash_now_match" if now and now["status"] == "match" else "cash_still_gap",
+                         w=_w(session, new)))
+    build_analysis(session)
     if f["gap_i"] < len(f["gap_qs"]):
         return _ask_gap(session, prefix=pre, heard=heard)
     return _readback(session, prefix=pre, heard=heard)
@@ -773,6 +953,9 @@ def _gap_answer(session, text, skipped=False):
 def readback_sentences(session) -> list:
     out = []
     W = lambda n: _w(session, n)  # noqa: E731
+    name = _val(session, "name")
+    if name:
+        out.append(T(session, "rb_name", n=name))
     shopword = "दुकान" if _cat(session) == "hi" else "shop"
     years = _val(session, "shop_type_years")
     shop = session["slots"]["shop_type_years"]
@@ -804,13 +987,17 @@ def readback_sentences(session) -> list:
 
     parts = []
     stock, emi = _val(session, "stock_monthly"), _val(session, "other_emi")
+    household = _val(session, "household_monthly")
     if stock is not None:
         parts.append(T(session, "rb_stock", m=W(stock)))
+    if household is not None:
+        parts.append(T(session, "rb_household", h=W(household)))
     if emi is not None:
         parts.append(T(session, "rb_no_emi") if ("none" in _flags(session, "other_emi") or emi == 0)
                      else T(session, "rb_emi", e=W(emi)))
     if parts:
-        out.append(_cap(joiner.join(parts)) + ("।" if _cat(session) == "hi" else "."))
+        body = parts[0] if len(parts) == 1 else ", ".join(parts[:-1]) + joiner + parts[-1]
+        out.append(_cap(body) + ("।" if _cat(session) == "hi" else "."))
 
     need = _val(session, "loan_need")
     if need is not None:
@@ -823,6 +1010,7 @@ def _readback(session, prefix=None, heard=None):
     f = session["flow"]
     session["state"] = "READBACK"
     f.update({"slot": None, "silence": 0, "mode": "interview", "fix_tries": 0})
+    build_analysis(session)
     say = readback_sentences(session) + [T(session, "all_right_q")]
     t = _prompt_turn(session, say, heard=heard, prefix=prefix)
     f["prompt"] = [T(session, "all_right_q")]
@@ -840,6 +1028,7 @@ def cost_sentences(lo: dict | None, session=None) -> list:
 
 def _to_send(session, heard=None):
     session["loan"] = loan.compute(_val(session, "loan_need"))
+    build_analysis(session)
     session["state"] = "SEND_CONSENT"
     session["flow"].update({"slot": None, "silence": 0})
     t = _prompt_turn(session, cost_sentences(session["loan"], session) + [T(session, "send_q")], heard=heard)

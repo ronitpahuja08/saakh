@@ -22,7 +22,28 @@
     en: {
       aria_conversation: 'Conversation',
       intro_title: 'Talk. Saakh writes your loan file.',
-      intro_line: 'Answer eight short questions out loud. Every figure is read back to you, and the lender hears your answers in your own voice.',
+      intro_line: 'Answer a few short questions out loud. Every figure is read back to you, and the lender hears your answers in your own voice.',
+      lender_view: 'Lender view',
+      all_apps: 'All applications',
+      continue_typing: 'Continue without the microphone',
+      stmt_use: 'Use your own bank statement (CSV)',
+      stmt_clear: 'Remove',
+      stmt_chosen: '{name} will be read when you start',
+      stmt_reading: 'Reading your statement',
+      stmt_read: 'Statement read: {days} days',
+      stmt_failed: '{msg} Using the sample statement instead.',
+      stmt_failed_generic: 'That file could not be read as a bank statement.',
+      yes: 'Yes',
+      no: 'No',
+      type_instead: 'Type instead',
+      type_label: 'Your answer',
+      send: 'Send',
+      mic_off_type: 'Microphone is off. Type your answer below.',
+      pick_hint: 'Or tap the item in your record that is wrong',
+      st_label: 'Bank statement',
+      st_sample: 'Sample',
+      st_uploaded: 'Uploaded',
+      st_days: '{days} days',
       choose_language: 'Language',
       needs_key: 'Needs Sarvam key',
       beta: 'beta',
@@ -33,6 +54,7 @@
       sb_done: 'Done',
       sb_title: 'Sample: today\'s payments',
       sb_total: '{n} payments, {sum}',
+      sb_total_one: '{n} payment, {sum}',
       sb_waiting: 'Waiting for a payment announcement',
       open_file: 'Open lender file',
       qr_caption: 'Scan to open the file on a phone',
@@ -83,7 +105,28 @@
     hi: {
       aria_conversation: 'बातचीत',
       intro_title: 'बोलिए। साख आपकी लोन फ़ाइल लिखेगी।',
-      intro_line: 'आठ छोटे सवालों के जवाब बोलकर दीजिए। हर रकम आपको दोहराकर सुनाई जाएगी, और लोन कंपनी आपके जवाब आपकी अपनी आवाज़ में सुनेगी।',
+      intro_line: 'कुछ छोटे सवालों के जवाब बोलकर दीजिए। हर रकम आपको दोहराकर सुनाई जाएगी, और लोन कंपनी आपके जवाब आपकी अपनी आवाज़ में सुनेगी।',
+      lender_view: 'लोन कंपनी का पन्ना',
+      all_apps: 'सभी अर्ज़ियाँ',
+      continue_typing: 'माइक के बिना आगे बढ़ें',
+      stmt_use: 'अपना बैंक स्टेटमेंट (CSV) लगाएँ',
+      stmt_clear: 'हटाएँ',
+      stmt_chosen: '{name} शुरू करने पर पढ़ा जाएगा',
+      stmt_reading: 'आपका स्टेटमेंट पढ़ रही हूँ',
+      stmt_read: 'स्टेटमेंट पढ़ लिया: {days} दिन',
+      stmt_failed: '{msg} नमूना स्टेटमेंट से काम चलाएँगे।',
+      stmt_failed_generic: 'यह फ़ाइल बैंक स्टेटमेंट की तरह पढ़ी नहीं जा सकी।',
+      yes: 'हाँ',
+      no: 'नहीं',
+      type_instead: 'लिखकर बताएँ',
+      type_label: 'आपका जवाब',
+      send: 'भेजें',
+      mic_off_type: 'माइक बंद है। नीचे लिखकर जवाब दीजिए।',
+      pick_hint: 'या खाते में जो बात गलत है, उस पर टैप कीजिए',
+      st_label: 'बैंक स्टेटमेंट',
+      st_sample: 'नमूना',
+      st_uploaded: 'आपका लगाया हुआ',
+      st_days: '{days} दिन',
       choose_language: 'भाषा',
       needs_key: 'Sarvam key चाहिए',
       beta: 'beta',
@@ -94,6 +137,7 @@
       sb_done: 'हो गया',
       sb_title: 'नमूना: आज के भुगतान',
       sb_total: '{n} भुगतान, {sum}',
+      sb_total_one: '{n} भुगतान, {sum}',
       sb_waiting: 'भुगतान की आवाज़ का इंतज़ार है',
       open_file: 'लोन फ़ाइल खोलें',
       qr_caption: 'फ़ोन से स्कैन करके फ़ाइल देखें',
@@ -144,10 +188,10 @@
   };
 
   // Shown before a session exists, in question order (same ids the server uses).
-  const SLOTS = ['shop_type_years', 'sales_good_day', 'sales_slow_day', 'cash_share', 'rent', 'stock_monthly', 'other_emi', 'loan_need'];
+  const SLOTS = ['name', 'shop_type_years', 'sales_good_day', 'sales_slow_day', 'cash_share', 'rent', 'stock_monthly', 'household_monthly', 'other_emi', 'loan_need'];
   const SLOT_LABELS = {
-    en: ['Shop and years running', 'Sales on a good day', 'Sales on a slow day', 'Cash share', 'Monthly rent', 'Stock bought monthly', 'Other EMIs', 'Loan needed'],
-    hi: ['दुकान', 'अच्छे दिन की बिक्री', 'हल्के दिन की बिक्री', 'नकद हिस्सा', 'किराया', 'महीने का माल', 'दूसरी किस्त', 'लोन की ज़रूरत'],
+    en: ['Name', 'Shop and years running', 'Sales on a good day', 'Sales on a slow day', 'Cash share', 'Monthly rent', 'Stock bought monthly', 'Household spending', 'Other EMIs', 'Loan needed'],
+    hi: ['नाम', 'दुकान', 'अच्छे दिन की बिक्री', 'हल्के दिन की बिक्री', 'नकद हिस्सा', 'किराया', 'महीने का माल', 'घर का महीने का खर्च', 'दूसरी किस्त', 'लोन की ज़रूरत'],
   };
   const FALLBACK_LANGS = [
     { code: 'en-IN', name: 'English', native: 'English', available: true, beta: false },
@@ -191,6 +235,10 @@
     sbCount: 0,
     sbAnim: 0,
     samplePlayer: null,
+    statementFile: null,     // optional CSV chosen on the start screen
+    micBlocked: false,       // mic denied, missing or unsupported: offer typing
+    missCount: 0,            // turns in a row where nothing usable was heard
+    lastEvent: null,
   };
 
   const log = (...a) => { if (S.debug) console.log('[saakh]', ...a); };
@@ -745,10 +793,14 @@
     renderBadges();
   }
 
+  function micOffLabel() {
+    return S.debug ? t('no_mic_debug') : t('mic_off_type');
+  }
+
   function listenAnswer(ep) {
     setTranscript('');
     if (!S.micOk) {
-      setPhase('listening', S.debug ? t('no_mic_debug') : null);
+      setPhase('listening', micOffLabel());
       return;
     }
     if (S.stt === 'sarvam' && S.micAn) listenSarvam(ep);
@@ -881,12 +933,10 @@
           finished = true;
           sil.pause();
           if (rec) rec.abort();
-          if (S.debug) {
-            setPhase('listening', t('no_mic_debug'));
-          } else {
-            setPhase('idle');
-            showNotice(micMessage({ name: 'NotAllowedError' }), () => listenAnswer(ep));
-          }
+          S.micBlocked = true;
+          refreshFallback();
+          setPhase('listening', micOffLabel());
+          if (!S.debug) showNotice(micMessage({ name: 'NotAllowedError' }), () => listenAnswer(ep));
           return;
         }
         const pending = (finalText + ' ' + interim).trim();
@@ -911,7 +961,7 @@
   function listenSoundbox(ep) {
     setTranscript('');
     if (!S.micOk) {
-      setPhase('listening', S.debug ? t('no_mic_debug') : null);
+      setPhase('listening', micOffLabel());
       return;
     }
     setPhase('listening', t('phase_soundbox'));
@@ -998,6 +1048,8 @@
         if (stopped || ep !== S.epoch) return;
         if (fatal) {
           stopped = true;
+          S.micBlocked = true;
+          refreshFallback();
           setPhase('listening', S.debug ? t('no_mic_debug') : t('mic_off_soundbox'));
           return;
         }
@@ -1042,6 +1094,8 @@
       setUiFor(tn.lang);
     }
     hideNotice();
+    trackMisses(tn);
+    S.lastEvent = null;
     renderTurn(tn);
     const lines = Array.isArray(tn.say) ? tn.say : (tn.say ? [String(tn.say)] : []);
     await speakAll(lines.filter(Boolean), ep);
@@ -1055,9 +1109,11 @@
     if (!S.sid || !S.turn || S.inflight) return false;
     const turn = S.turn;
     S.inflight = true;
+    S.lastEvent = event;
     cancelActive();
     setPhase('thinking');
     hideNotice();
+    if (!$('stage-note').dataset.hint) stageNote(''); // the statement result has been seen by now
     if (blob && turn.clip_key) uploadClip(S.sid, turn.clip_key, blob);
     const body = { session_id: S.sid, transcript: transcript || '', event };
     if (en) body.transcript_en = en;
@@ -1112,12 +1168,17 @@
         log('mic failed', e);
         if (!S.debug) {
           startNote(micMessage(e), true);
+          $('nomic-btn').hidden = false;
           S.starting = false;
           $('start-btn').disabled = false;
           return;
         }
+        S.micBlocked = true;
       }
+    } else if (!S.micOk) {
+      S.micBlocked = true;
     }
+    $('nomic-btn').hidden = true;
     await S.voicesReady;
     await startSession();
     S.starting = false;
@@ -1131,17 +1192,56 @@
     setPhase('thinking');
     try {
       const body = { lang: S.lang };
-      if ($('debug-statement').checked) body.source = 'statement';
+      if ($('debug-source').value) body.source = $('debug-source').value;
       const tn = await postJSON('/api/session', body, 1);
       if (!tn || !tn.session_id) throw new Error('bad session');
       S.sid = tn.session_id;
       renderMeta();
+      // The owner's own statement goes up before the first answer; the sample stays the default.
+      if (S.statementFile) await uploadStatement(S.sid, S.statementFile);
+      if (S.sid !== tn.session_id) return;
       runTurn(tn);
     } catch (e) {
       log('session failed', e);
       setPhase('idle');
       showNotice(t('session_failed'), () => startSession());
     }
+  }
+
+  function stageNote(text, warn) {
+    const n = $('stage-note');
+    n.textContent = text || '';
+    n.hidden = !text;
+    n.classList.toggle('warn', !!warn);
+  }
+
+  async function uploadStatement(sid, file) {
+    stageNote(t('stmt_reading'));
+    try {
+      const fd = new FormData();
+      fd.append('session_id', sid);
+      fd.append('file', file, file.name || 'statement.csv');
+      const res = await fetch('/api/statement', { method: 'POST', body: fd });
+      let j = {};
+      try { j = await res.json(); } catch (e) { /* non-JSON error */ }
+      if (res.ok && j && j.ok !== false) {
+        const days = j.summary && j.summary.days;
+        stageNote(days != null ? t('stmt_read', { days }) : t('stmt_read', { days: '?' }));
+      } else {
+        stageNote(t('stmt_failed', { msg: (j && j.message) || t('stmt_failed_generic') }), true);
+      }
+    } catch (e) {
+      log('statement upload failed', e);
+      stageNote(t('stmt_failed', { msg: t('stmt_failed_generic') }), true);
+    }
+  }
+
+  function chooseStatement(file) {
+    S.statementFile = file || null;
+    $('stmt-chosen').hidden = !file;
+    $('stmt-btn').hidden = !!file;
+    $('stmt-name').textContent = file ? t('stmt_chosen', { name: file.name }) : '';
+    if (!file) $('stmt-file').value = '';
   }
 
   function resetToStart() {
@@ -1152,6 +1252,8 @@
     S.starting = false;
     stopSamples();
     resetSessionUI();
+    chooseStatement(null);
+    $('nomic-btn').hidden = true;
     setPhase('idle');
     S.view = 'start';
     document.body.dataset.view = 'start';
@@ -1207,7 +1309,16 @@
     $('finale').hidden = true;
     $('heard-zone').hidden = false;
     $('cc-line').hidden = true;
+    $('st-line').hidden = true;
     $('loan-line').hidden = true;
+    $('fallback').hidden = true;
+    $('type-form').hidden = true;
+    $('type-input').value = '';
+    stageNote('');
+    document.body.dataset.pick = '';
+    S.missCount = 0;
+    S.lastEvent = null;
+    S.lastInked = null;
     $('progress-ink').style.transform = 'scaleX(0)';
     $('sheet-meta').textContent = t('ledger_empty');
     hideNotice();
@@ -1289,8 +1400,121 @@
     if (Array.isArray(tn.profile)) renderProfile(tn.profile);
     renderHeard(tn.heard || null);
     renderCrosscheck(tn);
+    renderStatement(tn);
     renderLoan(tn.loan);
     renderFinale(tn);
+    renderFallback(tn);
+    setPickMode(tn);
+    keepRowInView();
+  }
+
+  // Nothing usable heard twice in a row (silence, or an answer that did not parse) -> offer typing.
+  function trackMisses(tn) {
+    const h = tn.heard;
+    if (S.lastEvent === 'silence' || (h && h.ok === false)) S.missCount++;
+    else if (S.lastEvent === 'answer' && (!h || h.ok !== false)) S.missCount = 0;
+  }
+
+  function typingOffered() {
+    return S.micBlocked || needsChrome() || S.missCount >= 2;
+  }
+
+  function renderFallback(tn) {
+    const answering = tn.listen === 'answer' || tn.listen === 'soundbox';
+    const yesno = tn.listen === 'answer' && tn.expect === 'yesno';
+    const typing = answering && typingOffered();
+    $('yesno').hidden = !yesno;
+    $('type-btn').hidden = !typing || !$('type-form').hidden;
+    if (!typing) $('type-form').hidden = true;
+    $('fallback').hidden = !(yesno || typing);
+  }
+
+  function refreshFallback() {
+    if (S.turn) renderFallback(S.turn);
+  }
+
+  function openTyping() {
+    $('type-btn').hidden = true;
+    $('type-form').hidden = false;
+    $('fallback').hidden = false;
+    $('type-input').focus();
+  }
+
+  function answerChoice(yes) {
+    if (!S.turn || S.turn.listen !== 'answer') return;
+    const word = t(yes ? 'yes' : 'no');
+    setTranscript(word);
+    sendAnswer(S.ui === 'hi' ? word : word.toLowerCase(), 'answer', null, yes ? 'yes' : 'no');
+  }
+
+  function setPickMode(tn) {
+    const pick = tn.listen === 'answer' && (tn.state === 'READBACK' || (tn.state === 'FIX' && !tn.slot));
+    document.body.dataset.pick = pick ? '1' : '';
+    [...$('rows').children].forEach((li) => {
+      if (pick) { li.tabIndex = 0; li.setAttribute('role', 'button'); }
+      else { li.removeAttribute('tabindex'); li.removeAttribute('role'); }
+    });
+    if (pick) setPhaseHint(t('pick_hint'));
+    else setPhaseHint('');
+  }
+
+  function setPhaseHint(text) {
+    if (!text) { if ($('stage-note').dataset.hint) { stageNote(''); delete $('stage-note').dataset.hint; } return; }
+    stageNote(text);
+    $('stage-note').dataset.hint = '1';
+  }
+
+  function pickRow(li) {
+    if (document.body.dataset.pick !== '1' || !S.turn || !li) return;
+    const r = (S.turn.profile || []).find((p) => p.slot === li.dataset.slot);
+    if (!r) return;
+    const label = rowLabel(r);
+    setTranscript(label);
+    sendAnswer(label, 'answer', null, r.label_en || label);
+  }
+
+  // Desktop rows scroll inside the sheet: keep the row being asked (or just inked) in view.
+  function keepRowInView() {
+    const ol = $('rows');
+    if (ol.scrollHeight <= ol.clientHeight + 1) return;
+    const li = ol.querySelector('.row[data-status="asking"]') ||
+      (S.lastInked && ol.querySelector('.row[data-slot="' + S.lastInked + '"]'));
+    if (!li) return;
+    const top = li.offsetTop;
+    const bottom = top + li.offsetHeight;
+    let target = null;
+    if (top < ol.scrollTop + 4) target = top - 8;
+    else if (bottom > ol.scrollTop + ol.clientHeight - 4) target = bottom - ol.clientHeight + 8;
+    if (target != null) ol.scrollTo({ top: Math.max(0, target), behavior: reduceMotion.matches ? 'auto' : 'smooth' });
+  }
+
+  function statementInfo(tn) {
+    const a = tn.analysis || {};
+    const cc = tn.crosscheck || {};
+    return a.statement || tn.statement || cc.statement || null;
+  }
+
+  function renderStatement(tn) {
+    const line = $('st-line');
+    const st = statementInfo(tn);
+    if (!st || !st.source) { line.hidden = true; return; }
+    const wasHidden = line.hidden;
+    line.textContent = '';
+    const label = document.createElement('span');
+    label.textContent = t('st_label');
+    const fig = document.createElement('strong');
+    fig.className = 'plain';
+    fig.textContent = t(st.source === 'uploaded' ? 'st_uploaded' : 'st_sample');
+    line.append(label, fig);
+    const days = st.summary && st.summary.days;
+    if (days != null) {
+      const sub = document.createElement('span');
+      sub.className = 'sub';
+      sub.textContent = t('st_days', { days });
+      line.appendChild(sub);
+    }
+    line.hidden = false;
+    if (wasHidden) { line.classList.remove('landing'); void line.offsetWidth; line.classList.add('landing'); }
   }
 
   function renderHeard(h) {
@@ -1384,6 +1608,7 @@
     const slot = li.querySelector('.seal-slot');
     let seal = slot.querySelector('.seal');
     if (inked && (!wasInked || prev.display !== display)) {
+      S.lastInked = r.slot;
       val.classList.remove('inking');
       void val.offsetWidth;
       val.classList.add('inking');
@@ -1428,7 +1653,7 @@
       const label = document.createElement('span');
       label.textContent = ccLabel(cc);
       const fig = document.createElement('strong');
-      fig.textContent = t('sb_total', { n: cc.count || 0, sum: inr(cc.total || 0) });
+      fig.textContent = t(cc.count === 1 ? 'sb_total_one' : 'sb_total', { n: cc.count || 0, sum: inr(cc.total || 0) });
       line.append(label, fig);
       line.hidden = false;
       if (wasHidden) { line.classList.remove('landing'); void line.offsetWidth; line.classList.add('landing'); }
@@ -1479,7 +1704,7 @@
   }
 
   function writeTotal(sum) {
-    $('sb-total').textContent = t('sb_total', { n: S.sbCount, sum: inr(sum) });
+    $('sb-total').textContent = t(S.sbCount === 1 ? 'sb_total_one' : 'sb_total', { n: S.sbCount, sum: inr(sum) });
   }
 
   function countUp(target) {
@@ -1771,6 +1996,25 @@
     document.addEventListener('keydown', (e) => {
       if (e.key === 'Escape' && !$('confirm').hidden) closeConfirm();
     });
+
+    $('yes-btn').addEventListener('click', () => answerChoice(true));
+    $('no-btn').addEventListener('click', () => answerChoice(false));
+    $('type-btn').addEventListener('click', openTyping);
+    $('type-form').addEventListener('submit', (e) => {
+      e.preventDefault();
+      const input = $('type-input');
+      const v = input.value;
+      input.value = '';
+      submitText(v);
+    });
+    $('rows').addEventListener('click', (e) => pickRow(e.target.closest('.row')));
+    $('rows').addEventListener('keydown', (e) => {
+      if ((e.key === 'Enter' || e.key === ' ') && e.target.classList.contains('row')) { e.preventDefault(); pickRow(e.target); }
+    });
+    $('stmt-btn').addEventListener('click', () => $('stmt-file').click());
+    $('stmt-file').addEventListener('change', (e) => chooseStatement(e.target.files && e.target.files[0]));
+    $('stmt-clear').addEventListener('click', () => { chooseStatement(null); $('stmt-btn').focus(); });
+    $('nomic-btn').addEventListener('click', () => { S.micBlocked = true; onStart(true); });
 
     $('debug-toggle').addEventListener('click', () => setDebug($('debug').hidden));
     $('debug-form').addEventListener('submit', (e) => {

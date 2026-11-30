@@ -12,20 +12,27 @@
 </style>
 </head>
 <body>
-<main class="sheet">
+<nav class="doc-nav" aria-label="Lender">
+  <a class="link-btn" href="{{ base }}/lender">All applications</a>
+  <button type="button" class="link-btn" onclick="window.print()">Print or save as PDF</button>
+</nav>
+<main class="sheet page-1">
   <header class="masthead">
     <div class="topline">
       <span class="wordmark"><span class="wm-latin">Saakh</span><span class="wm-deva" lang="hi">साख</span></span>
       <span class="doc-kind">Lender file <span class="fig">{{ sid }}</span></span>
     </div>
     <div class="title-row">
-      <h1>Saakh interview file</h1>
+      <div>
+        <h1>Saakh interview file</h1>
+        {% if name or shop_line %}<p class="applicant">{% if name %}<span class="applicant-name"{% if owner_lang %} lang="{{ owner_lang }}"{% endif %}>{{ name }}</span>{% endif %}{% if shop_line %}<span class="applicant-shop">{{ shop_line }}</span>{% endif %}</p>{% endif %}
+      </div>
       <dl class="meta">
         <div><dt>Recorded</dt><dd>{{ date }}</dd></div>
         <div><dt>Interview language</dt><dd>{{ lang_name }}{% if lang_beta %} <span class="beta">beta</span>{% endif %}</dd></div>
       </dl>
     </div>
-    <p class="notice" role="note"><span class="notice-mark">Notice</span><span>Prototype: simulated lender and payment data</span></p>
+    <p class="notice" role="note"><span class="notice-mark">Notice</span><span>Prototype: simulated lender and payment data{% if demo %}<span class="notice-demo"><b>Demo application.</b> A prepared example, not a real applicant.</span>{% endif %}</span></p>
   </header>
 
   <div class="ledger">
@@ -88,6 +95,193 @@
     <p>{{ footer }}</p>
   </footer>
 </main>
+
+{% set p = page2 %}
+{% macro chip(text, tone) %}<span class="chip chip-{{ tone }}">{{ text }}</span>{% endmacro %}
+{% macro playbtn(clip, label, expects) %}{% if clip %}<button type="button" class="play" data-src="{{ clip }}" aria-label="Play the owner’s words: {{ label }}" aria-pressed="false"><span class="glyph" aria-hidden="true"></span></button>{% elif expects %}<span class="no-rec">no recording</span>{% endif %}{% endmacro %}
+<section class="sheet page-2{% if not p.review %} undecided{% endif %}{% if p.density %} {{ p.density }}{% endif %}" aria-labelledby="p2-title">
+  <header class="masthead masthead-2">
+    <div class="topline">
+      <span class="wordmark"><span class="wm-latin">Saakh</span><span class="wm-deva" lang="hi">साख</span></span>
+      <span class="doc-kind">Lender file <span class="fig">{{ sid }}</span>, page 2</span>
+    </div>
+    <div class="title-row">
+      <div>
+        <h2 class="h1" id="p2-title">What the money shows</h2>
+        <p class="applicant">{% if name %}<span class="applicant-name"{% if owner_lang %} lang="{{ owner_lang }}"{% endif %}>{{ name }}</span>{% endif %}{% if p.business %}<span class="applicant-shop">{{ p.business }}</span>{% endif %}</p>
+      </div>
+      <p class="p2-lede"><span class="p2-file">Lender file {{ sid }}, page 2</span>Stated figures set beside the statement. A difference is a question for the officer, not a finding about the owner.</p>
+    </div>
+  </header>
+
+  <div class="ledger">
+    {% if not p.has_analysis %}
+    <section class="sec">
+      <div class="row"><span class="c-margin"><h3 class="sec-head">Checks</h3></span><span class="c-label">Not run</span><span class="c-words c-span">The statement checks were not run for this interview, so only the stated figures on page 1 are available.</span></div>
+    </section>
+    {% endif %}
+
+    {% if p.checks %}
+    <section class="sec sec-checks" aria-label="Checks">
+      {% for k in p.checks %}
+      <div class="row row-check-title">
+        <span class="c-margin">{% if loop.first %}<h3 class="sec-head">Checks</h3>{% endif %}</span>
+        <span class="c-title"><span class="t">{{ k.title }} {{ chip(k.chip, k.tone) }}</span>{% if k.formula %}<span class="formula">{{ k.formula }}</span>{% endif %}</span>
+      </div>
+      {% if k.asked %}
+      {% if k.asked.question %}
+      <div class="row">
+        <span class="c-margin"></span>
+        <span class="c-label">{% if k.asked.not_asked %}Would have asked{% else %}Saakh asked{% endif %}</span>
+        <span class="c-words spoken"><span class="w"{% if owner_lang %} lang="{{ owner_lang }}"{% endif %}>{{ k.asked.question }}</span>{% if k.asked.not_asked %} <span class="note">limit of two questions reached</span>{% endif %}</span>
+        <span class="c-play"></span><span class="c-fig"></span>
+      </div>
+      {% endif %}
+      {% if not k.asked.not_asked %}
+      <div class="row">
+        <span class="c-margin"></span>
+        <span class="c-label">Owner explained</span>
+        <span class="c-words spoken"><span class="w"{% if owner_lang %} lang="{{ owner_lang }}"{% endif %}>{{ k.asked.said or "No answer recorded." }}</span>{% if k.asked.en %}<span class="en">English: {{ k.asked.en }}</span>{% endif %}{% if k.asked.update_note %}<span class="en">{{ k.asked.update_note }}</span>{% endif %}{% if k.asked.summary %}<span class="en en-summary">Summary: {{ k.asked.summary }}</span>{% endif %}</span>
+        <span class="c-play">{{ playbtn(k.asked.clip, "explanation", k.asked.expects_clip) }}</span>
+        <span class="c-fig"></span>
+      </div>
+      {% endif %}
+      {% endif %}
+      {% endfor %}
+    </section>
+    {% endif %}
+
+    {% if p.cash %}
+    <section class="sec sec-cash" aria-label="Monthly cash flow">
+      {% for l in p.cash %}
+      <div class="row{% if l.total %} row-total{% endif %}">
+        <span class="c-margin">{% if loop.first %}<h3 class="sec-head">Cash flow, a month</h3>{% endif %}</span>
+        <span class="c-label">{{ l.label }}</span>
+        <span class="c-words">{{ l.how }}</span>
+        <span class="c-play"></span>
+        <span class="c-fig{% if l.neg %} is-neg{% endif %}">{{ l.value }}</span>
+      </div>
+      {% endfor %}
+    </section>
+    {% endif %}
+
+    {% if p.rbi %}
+    {% set r = p.rbi %}
+    <section class="sec sec-rbi" aria-label="RBI microfinance indicators">
+      <div class="row">
+        <span class="c-margin"><h3 class="sec-head">RBI indicators</h3><span class="sec-sub">microfinance, illustrative</span></span>
+        <span class="c-label">Household income</span>
+        <span class="c-words">{{ r.income_m }} a month × 12; limit ₹3,00,000 a year {% if r.within_income is not none %}{{ chip("Within limit" if r.within_income else "Above limit", "ok" if r.within_income else "review") }}{% endif %}</span>
+        <span class="c-play"></span>
+        <span class="c-fig">{{ r.income_y }}</span>
+      </div>
+      <div class="row">
+        <span class="c-margin"></span>
+        <span class="c-label">EMI load</span>
+        <span class="c-words">{{ r.existing }} existing + {{ r.proposed }} proposed; limit 50% of income, {{ r.cap }} {% if r.within_cap is not none %}{{ chip("Within limit" if r.within_cap else "Above limit", "ok" if r.within_cap else "review") }}{% endif %}</span>
+        <span class="c-play"></span>
+        <span class="c-fig">{{ r.total }}/mo</span>
+      </div>
+      {% if r.note %}
+      <div class="row row-note">
+        <span class="c-margin"></span>
+        <span class="c-label">Illustrative</span>
+        <span class="c-words c-span">{{ r.note }}</span>
+      </div>
+      {% endif %}
+    </section>
+    {% endif %}
+
+    {% if p.statement %}
+    {% set st = p.statement %}
+    <section class="sec sec-statement" aria-label="Statement">
+      <div class="row">
+        <span class="c-margin"><h3 class="sec-head">Statement</h3></span>
+        <span class="c-label">Source</span>
+        <span class="c-words">{{ st.source }}{% if st.short %} {{ chip("Under 30 days of history", "review") }}{% endif %}</span>
+        <span class="c-play"></span>
+        <span class="c-fig is-plain">{{ st.cover }}</span>
+      </div>
+      {% for row in st.rows %}
+      <div class="row">
+        <span class="c-margin"></span>
+        <span class="c-label">{{ row.label }}</span>
+        <span class="c-words">{{ row.how }}</span>
+        <span class="c-play"></span>
+        <span class="c-fig">{{ row.value }}</span>
+      </div>
+      {% endfor %}
+      {% if st.short %}
+      <div class="row row-note">
+        <span class="c-margin"></span>
+        <span class="c-label">Keep in mind</span>
+        <span class="c-words c-span">A short statement may not show a full month of sales, supplier payments or EMIs.</span>
+      </div>
+      {% endif %}
+    </section>
+    {% endif %}
+  </div>
+
+  <section class="decision{% if p.review %} is-decided{% endif %}" id="decision" aria-labelledby="decision-title">
+    <div class="decision-head">
+      <h3 class="sec-head" id="decision-title">Officer’s decision</h3>
+      <p class="decision-who">The decision is the officer’s. Saakh records it and makes none.</p>
+    </div>
+
+    {% if p.review %}
+    {% set rv = p.review %}
+    <div class="record">
+      <p class="record-line">{{ chip(rv.label, rv.tone) }}{% if rv.amount %} <span class="fig record-amount">{{ rv.amount }}</span>{% endif %}</p>
+      {% if rv.notes %}<p class="record-notes">{{ rv.notes }}</p>{% endif %}
+      <p class="record-meta">Recorded by {{ rv.officer }}{% if rv.at %} on {{ rv.at }}{% endif %}.</p>
+      <button type="button" class="btn btn-ghost" id="review-change" aria-controls="review-form" aria-expanded="false">Change decision</button>
+    </div>
+    {% endif %}
+
+    <form class="review-form" id="review-form" data-action="{{ p.post_url }}" novalidate{% if p.review %} hidden{% endif %}>
+      <div class="field">
+        <label for="rv-officer">Officer name</label>
+        <input id="rv-officer" name="officer" type="text" autocomplete="name" maxlength="80" value="{{ p.review_raw.officer }}" placeholder="For example, R. Verma">
+      </div>
+      <fieldset class="field">
+        <legend>Decision</legend>
+        <div class="options">
+          {% for id, label in p.decisions %}
+          <label class="opt"><input type="radio" name="decision" value="{{ id }}"{% if p.review_raw.decision == id %} checked{% endif %}><span>{{ label }}</span></label>
+          {% endfor %}
+        </div>
+      </fieldset>
+      <div class="field" id="amount-field">
+        <label for="rv-amount">Amount approved, ₹</label>
+        <input id="rv-amount" name="amount" type="number" inputmode="numeric" min="1" step="1" value="{{ p.review_raw.amount }}">
+      </div>
+      <div class="field">
+        <label for="rv-notes">Notes</label>
+        <textarea id="rv-notes" name="notes" rows="3" maxlength="2000" placeholder="What you checked, conditions, follow-ups">{{ p.review_raw.notes }}</textarea>
+      </div>
+      <p class="form-error" id="review-error" role="alert" hidden></p>
+      <div class="actions">
+        <button type="submit" class="btn btn-primary">Record decision</button>
+        {% if p.review %}<button type="button" class="btn btn-ghost" id="review-cancel">Cancel</button>{% endif %}
+      </div>
+    </form>
+
+    {% if p.history %}
+    <div class="history">
+      <h4>Earlier decisions</h4>
+      <ol>
+        {% for h in p.history %}
+        <li><span>{{ h.label }}{% if h.amount %}, <span class="fig">{{ h.amount }}</span>{% endif %}</span><span class="history-meta">{{ h.officer }}{% if h.at %}, {{ h.at }}{% endif %}</span></li>
+        {% endfor %}
+      </ol>
+    </div>
+    {% endif %}
+  </section>
+
+  <footer class="foot">
+    <p>{{ footer }}</p>
+  </footer>
+</section>
 <audio id="clip-audio" preload="none"></audio>
 <script>
 (function () {
@@ -130,6 +324,61 @@
   audio.addEventListener('error', function () {
     if (!cur) return;
     var b = cur; cur = null; fail(b);
+  });
+})();
+
+(function () {
+  var form = document.getElementById('review-form');
+  if (!form) return;
+  var amountField = document.getElementById('amount-field');
+  var err = document.getElementById('review-error');
+  var submit = form.querySelector('button[type="submit"]');
+  var change = document.getElementById('review-change');
+  var cancel = document.getElementById('review-cancel');
+  var record = document.querySelector('.record');
+  function chosen() { var r = form.querySelector('input[name="decision"]:checked'); return r ? r.value : ''; }
+  function needsAmount() { var d = chosen(); return d === 'approve' || d === 'approve_lower'; }
+  function sync() { amountField.hidden = !needsAmount(); }
+  form.addEventListener('change', sync); sync();
+  if (change) change.addEventListener('click', function () {
+    form.hidden = false; if (record) record.hidden = true;
+    change.setAttribute('aria-expanded', 'true');
+    document.getElementById('rv-officer').focus();
+  });
+  if (cancel) cancel.addEventListener('click', function () {
+    form.hidden = true; if (record) record.hidden = false;
+    if (change) { change.setAttribute('aria-expanded', 'false'); change.focus(); }
+  });
+  function showError(msg) { err.textContent = msg; err.hidden = false; }
+  form.addEventListener('submit', function (e) {
+    e.preventDefault();
+    err.hidden = true; err.textContent = '';
+    var fd = new FormData(form);
+    var body = {
+      officer: String(fd.get('officer') || '').trim(),
+      decision: chosen(),
+      amount: needsAmount() && fd.get('amount') !== '' ? Number(fd.get('amount')) : null,
+      notes: String(fd.get('notes') || '').trim()
+    };
+    submit.disabled = true; submit.classList.add('is-saving'); submit.textContent = 'Saving…';
+    form.setAttribute('aria-busy', 'true');
+    fetch(form.getAttribute('data-action'), {
+      method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body)
+    }).then(function (res) {
+      return res.json().catch(function () { return {}; }).then(function (j) {
+        if (res.ok && j && j.ok !== false) {
+          window.location.hash = 'decision';
+          window.location.reload();
+          return;
+        }
+        var d = j && (j.message || (j.detail && (j.detail.message || (typeof j.detail === 'string' ? j.detail : ''))));
+        throw new Error(d || 'The decision was not saved. Check the fields and try again.');
+      });
+    }).catch(function (x) {
+      showError(x instanceof TypeError ? 'Could not reach the server. Check the connection and try again.' : x.message);
+      submit.disabled = false; submit.classList.remove('is-saving'); submit.textContent = 'Record decision';
+      form.removeAttribute('aria-busy');
+    });
   });
 })();
 </script>

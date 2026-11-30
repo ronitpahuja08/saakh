@@ -1,7 +1,7 @@
 import copy
 import re
 
-from app.report import FLOOR, FOOTER, SAMPLE_SESSION, SAMPLE_SESSION_HI, inr, render_report
+from app.report import FLOOR, FOOTER, SAMPLE_SESSION, SAMPLE_SESSION_HI, inr, render_lender, render_report
 
 
 def ragged_session():
@@ -19,6 +19,9 @@ def ragged_session():
     s["crosscheck"] = None
     s["gaps"] = []
     s["loan"] = None
+    s["analysis"] = None
+    s["slots"]["name"] = {"value": None, "display": "", "words": "", "raw_text": "", "flags": [],
+                          "extra_text": "", "status": "skipped", "corrected": False, "has_clip": False}
     s["consent"] = {"start": {"ts": "2026-11-30T15:04:12+05:30", "transcript": "Yes", "has_clip": False}}
     return s
 
@@ -59,7 +62,7 @@ def test_english_session_renders_every_section():
                  "≈ ₹56,700", "≈ ₹155", "24% a year", "illustrative",
                  "How does the rest of the money come in?", "bank transfer",
                  "15:04:12", "15:11:48", "Yes, please send it", "Consent given",
-                 "Compared with the soundbox sample", "Only stated by the owner"]:
+                 "Compared with the statement and payments heard", "Only stated by the owner"]:
         assert text in html, text
     assert FOOTER in html and FLOOR in html
     assert html.count('class="tag-corrected"') == 1
@@ -68,13 +71,31 @@ def test_english_session_renders_every_section():
     assert 'class="seal-hi"' not in html
     # transcript_en equals transcript, so no duplicate English line
     assert "English: " not in html
-    # 8 slots + 1 gap + 2 consents, all with clips
-    assert count_play(html) == 11
+    # page one: 10 slots + 2 consents; page two: 2 asked checks with clips
+    assert count_play(html) == 14
     assert 'data-src="/clip/k7m2q9xa/rent.webm"' in html
+    assert 'data-src="/clip/k7m2q9xa/name.webm"' in html
     assert 'data-src="/clip/k7m2q9xa/gap_1.webm"' in html
+    assert 'data-src="/clip/k7m2q9xa/gap_2.webm"' in html
     assert 'data-src="/clip/k7m2q9xa/consent_send.webm"' in html
     assert html.count('<audio id="clip-audio"') == 1
     assert NO_REC not in html
+    # header and page-one additions
+    assert "Sunita Devi" in html and "Household spending" in html and "₹15,000/mo" in html
+    assert "Demo application" not in html
+    assert 'href="/lender"' in html and "All applications" in html
+    # page two
+    for text in ["What the money shows", "Stated sales vs UPI money coming in", "Explained, officer to review",
+                 "Matches", "Evidence", "Not asked, officer to review", "Expected UPI per day",
+                 "Cash flow, a month", "Business earnings", "−₹12,000", "RBI indicators", "illustrative",
+                 "₹3,00,000", "Within limit", "Above limit", "Sample statement (demo data), about 3 months, 1420 customer UPI payments", "92 days",
+                 "Officer’s decision", "Saakh records it and makes none",
+                 'data-action="/api/review/k7m2q9xa"', "Record decision"]:
+        assert text in html, text
+    assert "built-in method" not in html
+    assert html.count(FOOTER) == 2
+    assert 'class="sheet page-2 undecided"' in html
+    assert "Recorded by" not in html
 
 
 def test_hindi_session():
@@ -84,7 +105,11 @@ def test_hindi_session():
                  "हाँ, भेज दीजिए", "सहमति", "Consent given", "नमूना: आज के भुगतान"]:
         assert text in html, text
     assert 'class="w" lang="hi"' in html
-    assert count_play(html) == 11
+    # no analysis: Differences stay on page one; 10 slots + 1 gap + 2 consents
+    assert count_play(html) == 13
+    assert "सुनीता देवी" in html
+    assert "The statement checks were not run" in html
+    assert "Record decision" in html
     assert FOOTER in html
 
 
@@ -112,8 +137,9 @@ def test_ragged_session_renders():
                  "Not captured or skipped", "Agreed to send", "not recorded"]:
         assert text in html, text
     assert "Consent given" not in html
-    # clips: shop_type_years, good, slow, cash_share (not captured but recorded), other_emi
-    assert count_play(html) == 5
+    # clips: shop_type_years, good, slow, cash_share (not captured but recorded), household, other_emi
+    assert count_play(html) == 6
+    assert "The statement checks were not run" in html
     assert NO_REC in html
 
 
@@ -122,7 +148,65 @@ def test_worst_case_renders():
     assert html.count("English: ") == 2
     assert html.count('class="tag-corrected"') == 3
     assert "Supplier debits, month" in html and "₹1,20,000" in html
-    assert count_play(html) == 12
+    assert count_play(html) == 14
+
+
+def reviewed_session():
+    s = copy.deepcopy(SAMPLE_SESSION)
+    s["demo"] = True
+    s["review"] = {"officer": "R. Verma", "decision": "approve_lower", "label": "Approved for a lower amount",
+                   "amount": 35000, "notes": "Visit shop next week; start with a smaller limit.",
+                   "at": "2026-11-30T10:20:00Z"}
+    s["review_history"] = [{"officer": "A. Rao", "decision": "visit", "label": "Field visit needed",
+                            "amount": None, "notes": "", "at": "2026-11-30T09:00:00Z"}]
+    return s
+
+
+def sample_apps():
+    return [
+        {"id": "k7m2q9xa", "name": "Ravi Kumar", "shop": "Kirana / general store", "loan": 50000,
+         "created_at": "2026-11-30T15:04:05+05:30", "lang": "hi-IN", "demo": False, "review": None},
+        {"id": "5a11e7a0", "name": "Sunita Devi", "shop": "Kirana / general store", "loan": 50000,
+         "created_at": "2026-11-29T11:00:00+05:30", "lang": "en-IN", "demo": True,
+         "review": {"decision": "approve_lower", "label": "Approved for a lower amount",
+                    "officer": "R. Verma", "amount": 35000, "at": "2026-11-30T10:20:00Z"}},
+    ]
+
+
+def test_reviewed_session_shows_record_and_history():
+    html = render_report(reviewed_session())
+    assert "Demo application" in html
+    assert "Approved for a lower amount" in html and "₹35,000" in html
+    assert "Recorded by R. Verma on 30 Nov 2026, 15:50" in html  # shown in IST
+    assert "Visit shop next week" in html
+    assert "Earlier decisions" in html and "Field visit needed" in html and "A. Rao" in html
+    assert 'class="sheet page-2"' in html  # decided: the record prints
+    assert "Change decision" in html
+    assert 'value="approve_lower" checked' in html
+
+
+def test_analysis_without_followups_or_parts():
+    s = copy.deepcopy(SAMPLE_SESSION)
+    s["analysis"] = {"checks": [{"id": "upi_sales", "title": "Stated sales vs UPI", "display_status": "weird"}]}
+    html = render_report(s)
+    assert "Stated sales vs UPI" in html and "Officer to review" in html
+    assert "RBI indicators" not in html and "Cash flow, a month" not in html
+
+
+def test_lender_list_populated():
+    html = render_lender(sample_apps())
+    for text in ["Applications", "Ravi Kumar", "Sunita Devi", "Kirana / general store", "₹50,000",
+                 "30 Nov 2026, 15:04", "Hindi", "English", "Awaiting officer",
+                 "Approved for a lower amount", ">Demo<", 'href="/report/k7m2q9xa"',
+                 'href="/report/5a11e7a0"', 'href="/"', FOOTER]:
+        assert text in html, text
+    assert "No applications yet" not in html
+
+
+def test_lender_list_empty():
+    html = render_lender([])
+    assert "No applications yet" in html and 'href="/"' in html
+    assert render_lender(None)  # tolerate None
 
 
 def test_no_summary_and_no_translation():
