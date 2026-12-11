@@ -1,5 +1,15 @@
 # Saakh · साख
 
+## Start here
+
+**Problem:** a small-business loan interview should preserve the owner's answers and make financial cross-checks inspectable without requiring the owner to fill a long form.
+
+Saakh is a voice-led prototype with spoken confirmation, statement cross-checks and a lender review screen. It supports the loan officer's review; it does not autonomously approve loans or assign a credit score.
+
+**Fastest walkthrough:** follow [the Docker quickstart](#run-it-one-command-no-keys-needed), then [the three-minute interview](#try-it-in-3-minutes). Inspect the preloaded lender example at `http://localhost:8000/lender` before recording your own interview.
+
+**What to inspect:** confirmed answers, replayable recordings, visible formulas, corrections and the officer's review. Treat the preloaded application as demonstration data. Browser speech behaviour and beta language support have separate dependencies, documented below; a completed demo is not evidence of lending effectiveness or regulatory approval.
+
 **Apply for a small-business loan by talking, in your own language.**
 
 Saakh is a voice-first loan interview for India's small shop owners. The owner answers ten spoken questions, Saakh confirms every number aloud, checks the answers against the shop's payments and bank statement, asks out loud about any gap, reads everything back, speaks the true cost of the loan, and takes a spoken "yes". The lender gets a one-page file where **every number can be played back in the owner's own voice**. The loan officer always makes the decision.
